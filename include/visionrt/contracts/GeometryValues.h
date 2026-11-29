@@ -50,7 +50,7 @@ class GeometryBatch
 {
 public:
     using Nested = NestedVector<double, 3>;
-    GeometryBatch() : values_(Array::dense(DType::Float64, {0, 0, Record::FieldCount}, std::vector<double>{})) {}
+    GeometryBatch() : values_(Array::dense(DType::Double, {0, 0, Record::FieldCount}, std::vector<double>{})) {}
     explicit GeometryBatch(Array values) : values_(std::move(values))
     {
         if (values_.type() != storageType())
@@ -58,7 +58,7 @@ public:
         if (values_.layout() == ArrayLayout::Dense)
         {
             if (values_.elementCount() == 0 && values_.shape().back() == 0)
-                values_ = Array::dense(DType::Float64, {values_.shape().front(), values_.shape().at(1), Record::FieldCount}, std::vector<double>{});
+                values_ = Array::dense(DType::Double, {values_.shape().front(), values_.shape().at(1), Record::FieldCount}, std::vector<double>{});
             if (values_.shape().back() != Record::FieldCount)
                 throw ContractError("几何记录字段数量不匹配");
         }
@@ -74,7 +74,7 @@ public:
             Record::validate(data.subspan(offset, Record::FieldCount));
     }
     static GeometryBatch fromNested(Nested values) { return GeometryBatch(Array::fromNested(std::move(values))); }
-    static TypeSpec storageType() noexcept { return {Type::Array, DType::Float64, 3}; }
+    static TypeSpec storageType() noexcept { return {Type::Array, DType::Double, 3}; }
     TypeSpec type() const noexcept { return {Record::valueType}; }
     const Array &array() const noexcept { return values_; }
     GeometryBatch clone() const { return GeometryBatch(values_.clone()); }

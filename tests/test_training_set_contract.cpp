@@ -20,7 +20,7 @@ public:
         const auto directions = reader.direction(0);
         const auto data = reader.trainingSet(1);
         if (!directions || !data) throw ContractError("typed training input was lost");
-        return toolResult({{2, directions.value()}, {3, static_cast<std::int64_t>(data.value().get().records.size())}});
+        return toolResult({{2, directions.value()}, {3, static_cast<std::int32_t>(data.value().get().records.size())}});
     }
     ToolStatus release() override { return {}; }
 };
@@ -53,7 +53,7 @@ TrainingSet twoRecordsOneImage()
     second.id      = 2;
     second.imageId = 7;
     second.fields.emplace(1, std::string("red"));
-    second.fields.emplace(3, std::int64_t{9007199254740993LL});
+    second.fields.emplace(3, std::int32_t{2147483647});
     set.records.emplace(second.id, second);
     return set;
 }
@@ -63,7 +63,7 @@ TrainingSet twoRecordsOneImage()
 int main()
 try
 {
-    static_assert(MODULE_ABI_MAJOR == 16);
+    static_assert(MODULE_ABI_MAJOR == 17);
 
     TrainingSet numeric;
     TrainingRecord record;
@@ -75,7 +75,7 @@ try
     ParameterTrainer trainer;
     const auto trained = trainer.train({{0, Direction::fromNested({{{10, 20, 5, 90}}})}, {1, DataRef<TrainingSet>(numeric)}});
     require(std::get<Direction>(trained.outputs.at(2)).at(0, 0).end() == cv::Point2d(10, 25), "training reads declared direction parameter");
-    require(std::get<std::int64_t>(trained.outputs.at(3)) == 1, "training set is an ordinary numbered parameter");
+    require(std::get<std::int32_t>(trained.outputs.at(3)) == 1, "training set is an ordinary numbered parameter");
 
     auto set = twoRecordsOneImage();
     validateTrainingSet(set);

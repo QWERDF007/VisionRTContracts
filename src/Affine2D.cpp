@@ -85,7 +85,7 @@ Array alignmentArray(std::span<const Affine2D> values)
     std::vector<double> data;
     data.reserve(values.size() * Affine2D::CoefficientCount);
     for (const auto &value : values) data.insert(data.end(), value.m.begin(), value.m.end());
-    return Array::dense(DType::Float64, {static_cast<std::int64_t>(values.size()), Affine2D::CoefficientCount}, std::move(data));
+    return Array::dense(DType::Double, {static_cast<std::int64_t>(values.size()), Affine2D::CoefficientCount}, std::move(data));
 }
 Array alignmentArray(const Affine2D &value) { return alignmentArray(std::span(&value, 1)); }
 Affine2D rotationAround(double x, double y, double clockwiseDegrees) noexcept

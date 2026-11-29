@@ -64,8 +64,12 @@ VT_EXPORT void        validateTypeSpec(const TypeSpec &type);
 VT_EXPORT bool        compatible(const TypeSpec &source, const TypeSpec &target);
 VT_EXPORT std::size_t checkedElementCount(std::span<const std::int64_t> shape);
 VT_EXPORT std::size_t checkedByteCount(std::span<const std::int64_t> shape, std::size_t elementSize);
+VT_EXPORT std::int32_t parseInt32(std::string_view decimal);
+VT_EXPORT std::string  formatInt32(std::int32_t value);
 VT_EXPORT std::int64_t parseInt64(std::string_view decimal);
-VT_EXPORT std::string formatInt64(std::int64_t value);
-VT_EXPORT void        validateUtf8(std::string_view text);
+VT_EXPORT std::string  formatInt64(std::int64_t value);
+VT_EXPORT std::string  formatTypeSpec(const TypeSpec &type);
+VT_EXPORT TypeSpec     parseTypeSpec(std::string_view text);
+VT_EXPORT void         validateUtf8(std::string_view text);
 
 }

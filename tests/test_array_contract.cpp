@@ -18,10 +18,10 @@ namespace {
 template<class T>
 concept ReadsElements = requires(const Array &array) { array.template elements<T>(); };
 
-static_assert(ReadsElements<std::uint8_t>);
+static_assert(!ReadsElements<std::uint8_t>);
 static_assert(ReadsElements<std::int32_t>);
-static_assert(ReadsElements<std::int64_t>);
-static_assert(ReadsElements<float>);
+static_assert(!ReadsElements<std::int64_t>);
+static_assert(!ReadsElements<float>);
 static_assert(ReadsElements<double>);
 static_assert(ReadsElements<std::string>);
 static_assert(!ReadsElements<bool>);
@@ -73,17 +73,17 @@ void rectangular(DType dtype)
 void raggedStructures()
 {
     // rank 2: three rows of lengths 1, 0, 2.
-    const auto rows = Array::fromNested(std::vector<std::vector<std::int64_t>>{{7}, {}, {8, 9}});
-    assert(rows.type() == (TypeSpec{Type::Array, DType::Int64, 2}));
+    const auto rows = Array::fromNested(std::vector<std::vector<std::int32_t>>{{7}, {}, {8, 9}});
+    assert(rows.type() == (TypeSpec{Type::Array, DType::Int, 2}));
     assert(rows.layout() == ArrayLayout::Ragged);
     assert((rows.offsets() == std::vector<std::vector<std::int64_t>>{{0, 1, 1, 3}}));
-    const std::vector<std::int64_t> flat{7, 8, 9};
-    assert(std::equal(flat.begin(), flat.end(), rows.elements<std::int64_t>().begin()));
+    const std::vector<std::int32_t> flat{7, 8, 9};
+    assert(std::equal(flat.begin(), flat.end(), rows.elements<std::int32_t>().begin()));
 
     // rank 3: two matrices, one empty, one with two rows of lengths 1 and 2.
     const auto matrices
         = Array::fromNested(std::vector<std::vector<std::vector<double>>>{{}, {{1.0}, {2.0, 3.0}}});
-    assert(matrices.type() == (TypeSpec{Type::Array, DType::Float64, 3}));
+    assert(matrices.type() == (TypeSpec{Type::Array, DType::Double, 3}));
     assert(matrices.layout() == ArrayLayout::Ragged);
     assert((matrices.offsets() == std::vector<std::vector<std::int64_t>>({{0, 0, 2}, {0, 1, 3}})));
     const std::vector<double> matrixValues{1.0, 2.0, 3.0};
@@ -91,15 +91,15 @@ void raggedStructures()
 
     // rank 4: one rectangular path stays dense.
     const auto deep = Array::fromNested(
-        std::vector<std::vector<std::vector<std::vector<float>>>>{{{{{1.0F, 2.0F, 3.0F}}}}});
-    assert(deep.type() == (TypeSpec{Type::Array, DType::Float32, 4}));
+        std::vector<std::vector<std::vector<std::vector<double>>>>{{{{{1.0, 2.0, 3.0}}}}});
+    assert(deep.type() == (TypeSpec{Type::Array, DType::Double, 4}));
     assert(deep.layout() == ArrayLayout::Dense);
     assert((deep.shape() == std::vector<std::int64_t>{1, 1, 1, 3}));
 
     // rank 4 ragged: group 0 has one matrix, group 1 has an empty and a non-empty matrix.
-    std::vector<std::vector<std::vector<std::vector<float>>>> raggedTree{
-        {{{{1.0F, 2.0F, 3.0F}}}},
-        {{}, {{4.0F}}}
+    std::vector<std::vector<std::vector<std::vector<double>>>> raggedTree{
+        {{{{1.0, 2.0, 3.0}}}},
+        {{}, {{4.0}}}
     };
     const auto ragged4 = Array::fromNested(std::move(raggedTree));
     assert(ragged4.layout() == ArrayLayout::Ragged);
@@ -115,7 +115,7 @@ void raggedStructures()
     assert(emptyRows.elementCount() == 0);
 
     // Explicit structure preserves a zero-width rectangle.
-    const auto zeroWidth = Array::dense(DType::Float64, {0, 3});
+    const auto zeroWidth = Array::dense(DType::Double, {0, 3});
     assert((zeroWidth.shape() == std::vector<std::int64_t>{0, 3}));
     assert(zeroWidth.elementCount() == 0);
 
@@ -128,7 +128,7 @@ void raggedStructures()
 
 void sharingAndReplacement()
 {
-    auto values = Array::dense(DType::Float64, {2, 2}, std::vector<double>{1.0, 2.0, 3.0, 4.0});
+    auto values = Array::dense(DType::Double, {2, 2}, std::vector<double>{1.0, 2.0, 3.0, 4.0});
     auto alias  = values;
     alias.elements<double>()[0] = 9.0;
     assert(values.elements<double>()[0] == 9.0);
@@ -138,19 +138,19 @@ void sharingAndReplacement()
     assert(isolated.elements<double>()[1] == 2.0);
 
     // Replacing the structure is a new value; the published buffer is never resized.
-    const auto reshaped = Array::dense(DType::Float64, {4}, std::vector<double>{1.0, 2.0, 3.0, 4.0});
+    const auto reshaped = Array::dense(DType::Double, {4}, std::vector<double>{1.0, 2.0, 3.0, 4.0});
     assert(values.elementCount() == 4);
     assert((reshaped.shape() == std::vector<std::int64_t>{4}));
     assert(reshaped.layout() == ArrayLayout::Dense);
 
     // A borrowed buffer shares its owner but not its bytes.
-    auto       owner = std::make_shared<std::vector<float>>(std::vector<float>{1.0F, 2.0F});
-    const auto borrowed = Array::borrowedDense(DType::Float32, {2}, owner->data(), owner->size(), owner);
-    assert(borrowed.elements<float>()[0] == 1.0F);
-    (*owner)[0] = 5.0F;
-    assert(borrowed.elements<float>()[0] == 5.0F);
+    auto       owner = std::make_shared<std::vector<double>>(std::vector<double>{1.0, 2.0});
+    const auto borrowed = Array::borrowedDense(DType::Double, {2}, owner->data(), owner->size(), owner);
+    assert(borrowed.elements<double>()[0] == 1.0);
+    (*owner)[0] = 5.0;
+    assert(borrowed.elements<double>()[0] == 5.0);
     owner.reset();
-    assert(borrowed.elements<float>()[1] == 2.0F); // the Array keeps the buffer alive
+    assert(borrowed.elements<double>()[1] == 2.0); // the Array keeps the buffer alive
 }
 
 void ownership()
@@ -166,9 +166,9 @@ void ownership()
                              ++released;
                          });
         weak              = dependency;
-        const auto source = Array::empty(DType::Float64, 3);
+        const auto source = Array::empty(DType::Double, 3);
         retained          = retainValue(source, dependency);
-        assert(typeOf(retained) == (TypeSpec{Type::Array, DType::Float64, 3}));
+        assert(typeOf(retained) == (TypeSpec{Type::Array, DType::Double, 3}));
         assert(equalValues(source, retained));
     }
     assert(!weak.expired());
@@ -187,25 +187,25 @@ void nestedRoundTrip()
     assert((nestedOf<std::vector<std::vector<double>>>(dense)
             == std::vector<std::vector<double>>{{1.0, 2.0}, {3.0, 4.0}}));
 
-    const auto rows = Array::fromNested(std::vector<std::vector<std::int64_t>>{{7}, {}, {8, 9}});
-    assert((nestedOf<std::vector<std::vector<std::int64_t>>>(rows)
-            == std::vector<std::vector<std::int64_t>>{{7}, {}, {8, 9}}));
+    const auto rows = Array::fromNested(std::vector<std::vector<std::int32_t>>{{7}, {}, {8, 9}});
+    assert((nestedOf<std::vector<std::vector<std::int32_t>>>(rows)
+            == std::vector<std::vector<std::int32_t>>{{7}, {}, {8, 9}}));
 
     const auto matrices = Array::fromNested(std::vector<std::vector<std::vector<double>>>{{}, {{1.0}, {2.0, 3.0}}});
     assert((nestedOf<std::vector<std::vector<std::vector<double>>>>(matrices)
             == std::vector<std::vector<std::vector<double>>>{{}, {{1.0}, {2.0, 3.0}}}));
 
-    const std::vector<std::vector<std::vector<std::vector<float>>>> tree{{{{{1.0F, 2.0F}}}}, {{}, {{3.0F}}}};
+    const std::vector<std::vector<std::vector<std::vector<double>>>> tree{{{{{1.0, 2.0}}}}, {{}, {{3.0}}}};
     const auto                                                       deep = Array::fromNested(tree);
     assert(deep.layout() == ArrayLayout::Ragged);
-    assert(nestedOf<std::vector<std::vector<std::vector<std::vector<float>>>>>(deep) == tree);
+    assert(nestedOf<std::vector<std::vector<std::vector<std::vector<double>>>>>(deep) == tree);
 
-    // Bool keeps its own semantics in both directions instead of becoming UInt8.
+    // Bool keeps its own semantics in both directions.
     const auto flags = Array::fromNested(std::vector<std::vector<bool>>{{true, false}, {}});
     assert((nestedOf<std::vector<std::vector<bool>>>(flags) == std::vector<std::vector<bool>>{{true, false}, {}}));
 
     // An empty higher-rank value keeps the zero shape it was declared with.
-    const auto empty = Array::empty(DType::Float64, 3);
+    const auto empty = Array::empty(DType::Double, 3);
     assert(nestedOf<std::vector<std::vector<std::vector<double>>>>(empty).empty());
 
     // A tree that does not describe the stored dtype/rank is rejected, never reinterpreted.
@@ -224,17 +224,18 @@ void nestedRoundTrip()
 // Every declared port always has a value; the type supplies it when the author writes none.
 void typeDefaults()
 {
-    assert(std::get<std::int64_t>(defaultValue({Type::Int})) == 0);
-    assert(std::get<double>(defaultValue({Type::Float})) == 0.0);
+    assert(std::get<std::int32_t>(defaultValue({Type::Int})) == 0);
+    assert(std::get<double>(defaultValue({Type::Double})) == 0.0);
     assert(std::get<bool>(defaultValue({Type::Bool})) == false);
     assert(std::get<std::string>(defaultValue({Type::String})).empty());
     assert(std::get<DataRef<Image>>(defaultValue({Type::Image})).get().empty());
     assert(std::get<Circle>(defaultValue({Type::Circle})).get().empty());
 
-    const auto emptyArray = std::get<Array>(defaultValue({Type::Array, DType::Int64, 2}));
-    assert(emptyArray.type() == (TypeSpec{Type::Array, DType::Int64, 2}));
+    const auto emptyArray = std::get<Array>(defaultValue({Type::Array, DType::Int, 2}));
+    assert(emptyArray.type() == (TypeSpec{Type::Array, DType::Int, 2}));
     assert(emptyArray.elementCount() == 0);
     assert((emptyArray.shape() == std::vector<std::int64_t>{0, 0}));
+    assert(Array::supportedTypes().size() == 4 * kMaxArrayRank);
 }
 
 } // namespace
@@ -242,10 +243,8 @@ void typeDefaults()
 int main()
 try
 {
-    rectangular<std::uint8_t>(DType::UInt8);    rectangular<std::int32_t>(DType::Int32);
-    rectangular<std::int64_t>(DType::Int64);
-    rectangular<float>(DType::Float32);
-    rectangular<double>(DType::Float64);
+    rectangular<std::int32_t>(DType::Int);
+    rectangular<double>(DType::Double);
     rectangular<bool>(DType::Bool);
     rectangular<std::string>(DType::String);
 

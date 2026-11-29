@@ -52,14 +52,14 @@ public:
         return found == values_.end() || isMissing(found->second) ? nullptr : &found->second;
     }
 
-    ReadResult<std::int64_t> integer(PortId id) const
+    ReadResult<std::int32_t> integer(PortId id) const
     {
-        return required<std::int64_t>(id, Type::Int);
+        return required<std::int32_t>(id, Type::Int);
     }
 
     ReadResult<double> real(PortId id) const
     {
-        return required<double>(id, Type::Float);
+        return required<double>(id, Type::Double);
     }
 
     ReadResult<bool> boolean(PortId id) const
@@ -88,14 +88,14 @@ public:
     ReadResult<CoordinateFrame2D> coordinateFrame(PortId id) const { return required<CoordinateFrame2D>(id, Type::CoordinateFrame2D); }
     ReadResult<DataRef<TrainingSet>> trainingSet(PortId id) const { return required<DataRef<TrainingSet>>(id, Type::TrainingSet); }
 
-    ReadResult<std::optional<std::int64_t>> optionalInteger(PortId id) const
+    ReadResult<std::optional<std::int32_t>> optionalInteger(PortId id) const
     {
-        return optional<std::int64_t>(id, Type::Int);
+        return optional<std::int32_t>(id, Type::Int);
     }
 
     ReadResult<std::optional<double>> optionalReal(PortId id) const
     {
-        return optional<double>(id, Type::Float);
+        return optional<double>(id, Type::Double);
     }
 
     ReadResult<std::optional<bool>> optionalBoolean(PortId id) const
@@ -168,7 +168,7 @@ private:
 class OutputWriter
 {
 public:
-    PortWrite integer(PortId id, std::int64_t value)
+    PortWrite integer(PortId id, std::int32_t value)
     {
         return write(id, value);
     }
@@ -277,7 +277,7 @@ struct IOutputParameters
 class InputParametersBase : public IInputParameters
 {
 public:
-    std::int64_t upstreamStatus = 0;
+    std::int32_t upstreamStatus = 0;
 
     // The upstream status is read, never acted on: each tool decides whether a non-zero status
     // stops its own algorithm, and fields stay available either way.

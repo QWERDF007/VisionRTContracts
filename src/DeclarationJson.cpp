@@ -66,6 +66,16 @@ std::string optionalText(const Node &node, std::string_view name, std::string_vi
     return value->text;
 }
 
+bool optionalBool(const Node &node, std::string_view name, std::string_view where)
+{
+    const auto *value = node.find(name);
+    if (value == nullptr)
+        return false;
+    if (value->kind != Kind::Bool)
+        throw ContractError(context(where, name) + " 必须是布尔值");
+    return value->boolean;
+}
+
 using decljson::enumeration;
 
 template<class Enum>
@@ -74,35 +84,51 @@ Enum optionalEnumeration(const Node *node, Enum fallback, std::string_view where
     return node == nullptr ? fallback : enumeration<Enum>(*node, where);
 }
 
-// A declaration names files inside the tool's own tree; an absolute path would make the tool depend
-// on one machine and is rejected at the reading edge, not repaired into a relative one.
-std::filesystem::path relativePath(const std::string &text, std::string_view where)
+ParameterTab defaultTabForStage(PortStage stage) noexcept
+{
+    switch (stage)
+    {
+    case PortStage::Train:
+        return ParameterTab::Training;
+    case PortStage::Init:
+        return ParameterTab::Initialization;
+    case PortStage::Inputs:
+    case PortStage::Outputs:
+        return ParameterTab::BasicInput;
+    }
+    return ParameterTab::BasicInput;
+}
+
+std::filesystem::path relativePath(const std::string &value, std::string_view where)
 {
     const auto path
-        = std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t *>(text.data()), text.size()));
+        = std::filesystem::path(std::u8string_view(reinterpret_cast<const char8_t *>(value.data()), value.size()));
     if (path.empty() || path.is_absolute() || path.has_root_name() || path.has_root_directory())
         throw ContractError(std::string(where) + " 必须是相对路径");
     return path.lexically_normal();
 }
 
-PortId portId(const Node &node, std::string_view where);
-
-PortRef reference(const Node &node, std::string_view where)
-{
-    const auto &block = object(node, where);
-    fields(block, {"stage", "id"}, where);
-    PortRef result;
-    result.stage = enumeration<PortStage>(member(block, "stage", where), context(where, "stage"));
-    result.id    = portId(member(block, "id", where), context(where, "id"));
-    return result;
-}
-
 PortId portId(const Node &node, std::string_view where)
 {
-    const auto value = decljson::integer(node, where.data());
+    const auto value = decljson::integer(node, where);
     if (value < 0 || value > static_cast<std::int64_t>(std::numeric_limits<PortId>::max()))
         throw ContractError(std::string(where) + " 必须是 32 位无符号整数");
     return static_cast<PortId>(value);
+}
+
+PortRef reference(const Node &node, std::string_view where)
+{
+    if (node.kind != Kind::String)
+        throw ContractError(std::string(where) + " 必须是紧凑端口引用字符串（如 inputs.1）");
+    validateUtf8(node.text);
+    try
+    {
+        return parsePortRef(node.text);
+    }
+    catch (const ContractError &error)
+    {
+        throw ContractError(std::string(where) + "：" + error.what());
+    }
 }
 
 std::optional<PortValue> optionalValue(const Node &owner, std::string_view name, const TypeSpec &type,
@@ -121,163 +147,168 @@ std::optional<PortValue> optionalValue(const Node &owner, std::string_view name,
     }
 }
 
-// Constraints and editor spelling are shared by value ports and training parameters: both name a
-// typed value with the same limits and the same control. Only the port adds tab, group and provider.
-void readConstraints(const Node &item, const TypeSpec &type, std::string_view where, std::optional<PortValue> &minimum,
-                     std::optional<PortValue> &maximum, std::vector<PortOption> &options)
+std::vector<PortDefinition> parsePortArray(const Node &items, std::string_view direction, PortStage stage,
+                                           bool isDatasetField)
 {
-    const auto *constraints = item.find("constraints");
-    if (constraints == nullptr)
-        return;
-    const auto &block = object(*constraints, std::string(where) + ".constraints");
-    fields(block, {"min", "max", "options", "regions"}, std::string(where) + ".constraints");
-    if (const auto value = optionalValue(block, "min", type, std::string(where) + ".constraints"))
-        minimum = *value;
-    if (const auto value = optionalValue(block, "max", type, std::string(where) + ".constraints"))
-        maximum = *value;
-    if (const auto *list = block.find("options"))
-    {
-        if (list->kind != Kind::Array)
-            throw ContractError(std::string(where) + ".constraints.options 必须是数组");
-        for (const auto &option : list->items)
-        {
-            try
-            {
-                if (option.kind == Kind::Object && option.find("value"))
-                {
-                    fields(option, {"value", "label"}, std::string(where) + ".constraints.options");
-                    options.emplace_back(decljson::decodeValue(*option.find("value"), type), optionalText(option, "label", where));
-                }
-                else options.emplace_back(decljson::decodeValue(option, type));
-            }
-            catch (const ContractError &error)
-            {
-                throw ContractError(std::string(where) + ".constraints.options：" + error.what());
-            }
-        }
-    }
-}
-
-std::vector<PortDefinition> ports(const Node &root, PortStage stage)
-{
-    // The declaration spells the initialisation list "init_params"; diagnostics keep the shorter
-    // stage name, so the two spellings live side by side by design.
-    const auto  direction = stage == PortStage::Init   ? std::string("init_params")
-                          : stage == PortStage::Train ? std::string("train_params")
-                          : stage == PortStage::Inputs ? std::string("inputs")
-                                                       : std::string("outputs");
-    const auto *items     = root.find(direction);
-    if (items == nullptr)
-        return {};
-    if (items->kind != Kind::Array)
-        throw ContractError(direction + " 必须是数组");
+    if (items.kind != Kind::Array)
+        throw ContractError(std::string(direction) + " 必须是数组");
     const bool                  output = stage == PortStage::Outputs;
     std::vector<PortDefinition> result;
-    result.reserve(items->items.size());
-    for (std::size_t index = 0; index < items->items.size(); ++index)
+    result.reserve(items.items.size());
+    for (std::size_t index = 0; index < items.items.size(); ++index)
     {
-        const auto  where = direction + "[" + std::to_string(index) + "]";
-        const auto &item  = object(items->items[index], where);
-        fields(
-            item,
-            {"id", "name_zh", "name_en", "type", "type_from", "default", "constraints", "ui", "relations", "display", "produced_by"},
-            where);
+        const auto  where = std::string(direction) + "[" + std::to_string(index) + "]";
+        const auto &item  = object(items.items[index], where);
+        fields(item,
+               {"id", "name_zh", "name_en", "type", "type_from", "default", "min", "max", "options", "editor", "tab",
+                "group", "step", "decimals", "options_provider", "image", "alignment", "same_geometry_as",
+                "color_order", "visible", "easy_touch", "max_records", "fields"},
+               where);
+
         PortDefinition port;
         port.id     = portId(member(item, "id", where), context(where, "id"));
         port.nameZh = text(item, "name_zh", where);
-        if (item.has("produced_by") && !output)
-            throw ContractError(where + ".produced_by 仅属于输出");
-        port.producedBy = optionalEnumeration<ProducedBy>(item.find("produced_by"), ProducedBy::Both, where + ".produced_by");
         if (item.has("name_en"))
             port.nameEn = optionalText(item, "name_en", where);
+        port.tab = optionalEnumeration<ParameterTab>(item.find("tab"), defaultTabForStage(stage), context(where, "tab"));
+
+        if (output)
+        {
+            for (const auto *name :
+                 {"default", "min", "max", "options", "editor", "tab", "group", "step", "decimals",
+                  "options_provider", "easy_touch", "max_records", "fields"})
+                if (item.has(name))
+                    throw ContractError(std::string(name) + " 不属于输出端口（" + where + "）");
+        }
+
         if (const auto *typeFrom = item.find("type_from"))
         {
-            for (const auto *name : {"type", "default", "constraints", "ui", "relations", "display"})
+            for (const auto *name :
+                 {"type", "default", "min", "max", "options", "editor", "tab", "group", "step", "decimals",
+                  "options_provider", "image", "alignment", "same_geometry_as", "color_order", "visible", "easy_touch",
+                  "max_records", "fields"})
                 if (item.has(name))
                     throw ContractError(where + " 的 type_from 不能同时声明 " + name);
-            const auto &block = object(*typeFrom, where + ".type_from");
-            fields(block, {"flow", "node", "port"}, where + ".type_from");
-            port.typeFrom
-                = PortTypeReference{reference(member(block, "flow", where + ".type_from"), where + ".type_from.flow"),
-                                    reference(member(block, "node", where + ".type_from"), where + ".type_from.node"),
-                                    reference(member(block, "port", where + ".type_from"), where + ".type_from.port")};
+            const auto &block = object(*typeFrom, context(where, "type_from"));
+            fields(block, {"flow", "node", "port"}, context(where, "type_from"));
+            port.typeFrom = PortTypeReference{
+                reference(member(block, "flow", context(where, "type_from")), context(where, "type_from.flow")),
+                reference(member(block, "node", context(where, "type_from")), context(where, "type_from.node")),
+                reference(member(block, "port", context(where, "type_from")), context(where, "type_from.port"))};
         }
         else
         {
             port.type = decljson::decodeType(member(item, "type", where));
         }
-        readConstraints(item, port.type, where, port.minimum, port.maximum, port.options);
-        if (const auto *constraints = item.find("constraints"))
-            if (const auto *regions = constraints->find("regions"))
+
+        if (isShapeType(port.type.type))
+        {
+            for (const auto &[name, target] : {std::pair{"min", &port.minRegions}, std::pair{"max", &port.maxRegions}})
+                if (const auto *bound = item.find(name))
+                {
+                    const auto number = decljson::integer(*bound, context(where, name));
+                    if (number < 0 || number > std::numeric_limits<int>::max())
+                        throw ContractError(where + " 区域数量超出范围");
+                    *target = static_cast<int>(number);
+                }
+        }
+        else
+        {
+            if (const auto value = optionalValue(item, "min", port.type, where))
+                port.minimum = *value;
+            if (const auto value = optionalValue(item, "max", port.type, where))
+                port.maximum = *value;
+        }
+
+        if (const auto *list = item.find("options"))
+        {
+            if (list->kind != Kind::Array)
+                throw ContractError(context(where, "options") + " 必须是数组");
+            for (const auto &option : list->items)
             {
-                fields(object(*regions, where + ".constraints.regions"), {"min", "max"}, where);
-                for (const auto &[name, target] : {std::pair{"min", &port.minRegions}, std::pair{"max", &port.maxRegions}})
-                    if (const auto *bound = regions->find(name))
+                try
+                {
+                    if (option.kind == Kind::Object && option.find("value"))
                     {
-                        const auto number = decljson::integer(*bound, where);
-                        if (number < 0 || number > std::numeric_limits<int>::max()) throw ContractError(where + " 区域数量超出范围");
-                        *target = static_cast<int>(number);
+                        fields(option, {"value", "label"}, context(where, "options"));
+                        port.options.emplace_back(decljson::decodeValue(*option.find("value"), port.type),
+                                                  optionalText(option, "label", where));
                     }
+                    else
+                        port.options.emplace_back(decljson::decodeValue(option, port.type));
+                }
+                catch (const ContractError &error)
+                {
+                    throw ContractError(context(where, "options") + "：" + error.what());
+                }
             }
-        if (const auto *ui = item.find("ui"))
+        }
+
+        port.editor = optionalEnumeration<EditorKind>(item.find("editor"), EditorKind::Default, context(where, "editor"));
+        if (item.has("group"))
+            port.group = optionalText(item, "group", where);
+        port.optionsProvider = optionalEnumeration<OptionsProvider>(item.find("options_provider"),
+                                                                    OptionsProvider::None,
+                                                                    context(where, "options_provider"));
+        if (const auto step = optionalValue(item, "step", port.type, where))
+            port.step = *step;
+        if (const auto *decimals = item.find("decimals"))
         {
-            const auto &block = object(*ui, where + ".ui");
-            fields(block, {"editor", "tab", "group", "step", "decimals", "options_provider"}, where + ".ui");
-            port.editor
-                = optionalEnumeration<EditorKind>(block.find("editor"), EditorKind::Default, where + ".ui.editor");
-            port.tab
-                = optionalEnumeration<ParameterTab>(block.find("tab"), ParameterTab::BasicInput, where + ".ui.tab");
-            if (block.has("group"))
-                port.group = optionalText(block, "group", where + ".ui");
-            port.optionsProvider = optionalEnumeration<OptionsProvider>(
-                block.find("options_provider"), OptionsProvider::None, where + ".ui.options_provider");
-            if (const auto step = optionalValue(block, "step", port.type, where + ".ui"))
-                port.step = *step;
-            if (const auto *decimals = block.find("decimals"))
+            const auto value = decljson::integer(*decimals, context(where, "decimals"));
+            if (value < 0 || value > std::numeric_limits<int>::max())
+                throw ContractError(context(where, "decimals") + " 必须是非负整数");
+            port.decimals = static_cast<int>(value);
+        }
+
+        if (const auto *image = item.find("image"))
+            port.image = reference(*image, context(where, "image"));
+        if (const auto *alignment = item.find("alignment"))
+            port.alignment = reference(*alignment, context(where, "alignment"));
+        if (const auto *same = item.find("same_geometry_as"))
+            port.sameGeometryAs = reference(*same, context(where, "same_geometry_as"));
+
+        port.colorOrder
+            = optionalEnumeration<ColorOrder>(item.find("color_order"), ColorOrder::Automatic, context(where, "color_order"));
+        port.imageVisible = optionalBool(item, "visible", where);
+        port.easyTouch    = optionalBool(item, "easy_touch", where);
+
+        if (item.has("max_records") || item.has("fields"))
+        {
+            if (isDatasetField || stage != PortStage::Train || port.type.type != Type::TrainingSet)
+                throw ContractError(where + "：max_records 与 fields 仅属于 train_params 中的 training_set 端口");
+            if (const auto *maximum = item.find("max_records"))
             {
-                const auto value = decljson::integer(*decimals, "decimals");
-                if (value < 0 || value > std::numeric_limits<int>::max())
-                    throw ContractError(where + ".ui.decimals 必须是非负 int 范围整数");
-                port.decimals = static_cast<int>(value);
+                const auto count = decljson::integer(*maximum, context(where, "max_records"));
+                if (count < 0 || count > std::numeric_limits<int>::max())
+                    throw ContractError(context(where, "max_records") + " 不能为负数");
+                port.maxRecords = static_cast<int>(count);
             }
+            if (const auto *recordFields = item.find("fields"))
+                port.fields = parsePortArray(*recordFields, context(where, "fields"), PortStage::Train, true);
         }
-        if (const auto *relations = item.find("relations"))
-        {
-            const auto &block = object(*relations, where + ".relations");
-            fields(block, {"image", "alignment", "same_geometry_as"}, where + ".relations");
-            if (const auto *image = block.find("image"))
-                port.image = reference(*image, where + ".relations.image");
-            if (const auto *alignment = block.find("alignment"))
-                port.alignment = reference(*alignment, where + ".relations.alignment");
-            if (const auto *same = block.find("same_geometry_as"))
-                port.sameGeometryAs = reference(*same, where + ".relations.same_geometry_as");
-        }
-        if (const auto *display = item.find("display"))
-        {
-            const auto &block = object(*display, where + ".display");
-            fields(block, {"color_order", "visible"}, where + ".display");
-            port.colorOrder = optionalEnumeration<ColorOrder>(block.find("color_order"), ColorOrder::Automatic,
-                                                              where + ".display.color_order");
-            if (const auto *visible = block.find("visible"))
-            {
-                if (visible->kind != Kind::Bool)
-                    throw ContractError(where + ".display.visible 必须是布尔值");
-                port.imageVisible = visible->boolean;
-            }
-        }
+
         if (const auto value = optionalValue(item, "default", port.type, where))
             port.defaultValue = *value;
-        if (output)
-        {
-            for (const auto *name : {"default", "constraints", "ui"})
-                if (item.has(name))
-                    throw ContractError(std::string(name) + " 不属于输出端口（" + where + "）");
-        }
-        if (isReservedPort(stage, port.id))
+
+        if (!isDatasetField && isReservedPort(stage, port.id))
             throw ContractError("工具声明不得定义宿主公共端口：" + portLabel(port.id));
+        if (isDatasetField && port.id == 0)
+            throw ContractError("训练字段编号必须从 1 开始：" + where);
         result.push_back(std::move(port));
     }
     return result;
+}
+
+std::vector<PortDefinition> ports(const Node &root, PortStage stage)
+{
+    const auto direction = stage == PortStage::Init   ? std::string("init_params")
+                         : stage == PortStage::Train  ? std::string("train_params")
+                         : stage == PortStage::Inputs ? std::string("inputs")
+                                                      : std::string("outputs");
+    const auto *items = root.find(direction);
+    if (items == nullptr)
+        return {};
+    return parsePortArray(*items, direction, stage, false);
 }
 
 void readImplementation(const Node &root, ToolDeclaration &declaration)
@@ -331,106 +362,35 @@ void readImplementation(const Node &root, ToolDeclaration &declaration)
     }
 }
 
-TrainingArtifactSpec readTrainingArtifact(const Node &node, std::string_view where)
+void writeReference(decljson::Writer &writer, const PortRef &ref)
 {
-    const auto &item = object(node, where);
-    fields(item, {"id", "source_port", "format", "version", "target"}, where);
-    TrainingArtifactSpec artifact;
-    artifact.id     = text(item, "id", where, false);
-    artifact.format = text(item, "format", where, false);
-    if (artifact.id == "." || artifact.id == ".." || artifact.id.find_first_of("/\\:") != std::string::npos)
-        throw ContractError(std::string(where) + ".id 不能用作文件路径");
-    artifact.sourcePort = portId(member(item, "source_port", where), context(where, "source_port"));
-    if (artifact.sourcePort == 0)
-        throw ContractError(context(where, "source_port") + " 必须大于 0");
-    if (const auto *version = item.find("version"))
-    {
-        const auto value = decljson::integer(*version, context(where, "version"));
-        if (value <= 0 || value > std::numeric_limits<int>::max())
-            throw ContractError(context(where, "version") + " 必须是正整数");
-        artifact.version = static_cast<int>(value);
-    }
-    artifact.target = reference(member(item, "target", where), context(where, "target"));
-    return artifact;
+    const auto encoded = formatPortRef(ref);
+    writer.String(encoded.c_str(), static_cast<rapidjson::SizeType>(encoded.size()));
 }
 
-void readTraining(const Node &node, ToolDeclaration &declaration)
-{
-    const auto &item = object(node, "training");
-    fields(item, {"datasets", "artifacts"}, "training");
-    TrainingSpec spec;
-    if (const auto *datasets = item.find("datasets"))
-    {
-        if (datasets->kind != Kind::Array) throw ContractError("training.datasets 必须是数组");
-        for (const auto &entry : datasets->items)
-        {
-            fields(object(entry, "training.datasets"), {"parameter", "image", "max_records", "fields"}, "training.datasets");
-            TrainingDatasetSpec dataset;
-            dataset.parameter = portId(member(entry, "parameter", "training.datasets"), "training.datasets.parameter");
-            if (const auto *image = entry.find("image")) dataset.image = reference(*image, "training.datasets.image");
-            if (const auto *maximum = entry.find("max_records"))
-            {
-                const auto count = decljson::integer(*maximum, "training.datasets.max_records");
-                if (count < 0 || count > std::numeric_limits<int>::max()) throw ContractError("训练记录上限超出范围");
-                dataset.maxRecords = static_cast<int>(count);
-            }
-            if (const auto *recordFields = entry.find("fields"))
-            {
-                Node wrapper;
-                wrapper.kind = Kind::Object;
-                wrapper.members.emplace_back("train_params", *recordFields);
-                dataset.fields = ports(wrapper, PortStage::Train);
-            }
-            spec.datasets.push_back(std::move(dataset));
-        }
-    }
-    if (const auto *artifacts = item.find("artifacts"))
-    {
-        if (artifacts->kind != Kind::Array)
-            throw ContractError("training.artifacts 必须是数组");
-        for (const auto &artifact : artifacts->items)
-            spec.artifacts.push_back(readTrainingArtifact(artifact, "training.artifacts"));
-    }
-    declaration.training = std::move(spec);
-}
-
-void writeReference(decljson::Writer &writer, const PortRef &reference)
-{
-    writer.StartObject();
-    writer.Key("stage");
-    writer.String(decljson::wireName(reference.stage));
-    writer.Key("id");
-    writer.Uint(reference.id);
-    writer.EndObject();
-}
-
-void writeDefault(decljson::Writer &writer, const char *name, const PortValue &value, const TypeSpec &type)
+void writeTypedField(decljson::Writer &writer, const char *name, const PortValue &value, const TypeSpec &type)
 {
     writer.Key(name);
     decljson::encodeValue(writer, value, type);
 }
 
-void writePorts(decljson::Writer &writer, std::string_view direction, const std::vector<PortDefinition> &ports,
-                PortStage stage)
+void writePorts(decljson::Writer &writer, std::string_view direction, const std::vector<PortDefinition> &list,
+                PortStage stage, bool isDatasetField)
 {
     const auto authored = std::count_if(
-        ports.begin(), ports.end(), [stage](const PortDefinition &port) { return !isReservedPort(stage, port.id); });
+        list.begin(), list.end(),
+        [stage, isDatasetField](const PortDefinition &port) { return isDatasetField || !isReservedPort(stage, port.id); });
     if (authored == 0)
         return;
     writer.Key(std::string(direction).c_str(), static_cast<rapidjson::SizeType>(direction.size()));
     writer.StartArray();
-    for (const auto &port : ports)
+    for (const auto &port : list)
     {
-        if (isReservedPort(stage, port.id))
+        if (!isDatasetField && isReservedPort(stage, port.id))
             continue;
         writer.StartObject();
         writer.Key("id");
         writer.Uint(port.id);
-        if (port.producedBy != ProducedBy::Both)
-        {
-            writer.Key("produced_by");
-            writer.String(decljson::wireName(port.producedBy));
-        }
         writer.Key("name_zh");
         writer.String(port.nameZh.c_str(), static_cast<rapidjson::SizeType>(port.nameZh.size()));
         if (!port.nameEn.empty())
@@ -454,56 +414,57 @@ void writePorts(decljson::Writer &writer, std::string_view direction, const std:
         {
             writer.Key("type");
             decljson::encodeType(writer, port.type);
-            if (!isMissing(port.defaultValue) && !equalValues(port.defaultValue, defaultValue(port.type)))
-                writeDefault(writer, "default", port.defaultValue, port.type);
+            if (stage != PortStage::Outputs && !isMissing(port.defaultValue)
+                && !equalValues(port.defaultValue, defaultValue(port.type)))
+                writeTypedField(writer, "default", port.defaultValue, port.type);
         }
-        if (port.minimum || port.maximum || !port.options.empty() || port.minRegions || port.maxRegions)
+        if (stage != PortStage::Outputs)
         {
-            writer.Key("constraints");
-            writer.StartObject();
-            if (port.minimum)
-                writeDefault(writer, "min", *port.minimum, port.type);
-            if (port.maximum)
-                writeDefault(writer, "max", *port.maximum, port.type);
+            if (isShapeType(port.type.type))
+            {
+                if (port.minRegions > 0)
+                {
+                    writer.Key("min");
+                    writer.Int(port.minRegions);
+                }
+                if (port.maxRegions > 0)
+                {
+                    writer.Key("max");
+                    writer.Int(port.maxRegions);
+                }
+            }
+            else
+            {
+                if (port.minimum)
+                    writeTypedField(writer, "min", *port.minimum, port.type);
+                if (port.maximum)
+                    writeTypedField(writer, "max", *port.maximum, port.type);
+            }
             if (!port.options.empty())
             {
                 writer.Key("options");
                 writer.StartArray();
                 for (const auto &option : port.options)
                 {
-                    if (option.label.empty()) decljson::encodeValue(writer, option.value, port.type);
+                    if (option.label.empty())
+                        decljson::encodeValue(writer, option.value, port.type);
                     else
                     {
                         writer.StartObject();
-                        writeDefault(writer, "value", option.value, port.type);
-                        writer.Key("label"); writer.String(option.label.c_str());
+                        writeTypedField(writer, "value", option.value, port.type);
+                        writer.Key("label");
+                        writer.String(option.label.c_str(), static_cast<rapidjson::SizeType>(option.label.size()));
                         writer.EndObject();
                     }
                 }
                 writer.EndArray();
             }
-            if (port.minRegions || port.maxRegions)
-            {
-                writer.Key("regions"); writer.StartObject();
-                writer.Key("min"); writer.Int(port.minRegions);
-                writer.Key("max"); writer.Int(port.maxRegions);
-                writer.EndObject();
-            }
-            writer.EndObject();
-        }
-        const bool hasUi = port.editor != EditorKind::Default
-                        || (stage != PortStage::Outputs && port.tab != ParameterTab::BasicInput) || !port.group.empty()
-                        || port.optionsProvider != OptionsProvider::None || port.step || port.decimals;
-        if (hasUi)
-        {
-            writer.Key("ui");
-            writer.StartObject();
             if (port.editor != EditorKind::Default)
             {
                 writer.Key("editor");
                 writer.String(decljson::wireName(port.editor));
             }
-            if (stage != PortStage::Outputs && port.tab != ParameterTab::BasicInput)
+            if (!isDatasetField && port.tab != defaultTabForStage(stage))
             {
                 writer.Key("tab");
                 writer.String(decljson::wireName(port.tab));
@@ -519,52 +480,51 @@ void writePorts(decljson::Writer &writer, std::string_view direction, const std:
                 writer.String(decljson::wireName(port.optionsProvider));
             }
             if (port.step)
-                writeDefault(writer, "step", *port.step, port.type);
+                writeTypedField(writer, "step", *port.step, port.type);
             if (port.decimals)
             {
                 writer.Key("decimals");
                 writer.Int(*port.decimals);
             }
-            writer.EndObject();
+            if (port.easyTouch)
+            {
+                writer.Key("easy_touch");
+                writer.Bool(true);
+            }
+            if (!isDatasetField && stage == PortStage::Train && port.type.type == Type::TrainingSet)
+            {
+                if (port.maxRecords > 0)
+                {
+                    writer.Key("max_records");
+                    writer.Int(port.maxRecords);
+                }
+                writePorts(writer, "fields", port.fields, PortStage::Train, true);
+            }
         }
-        const bool hasRelations = port.image || port.alignment || port.sameGeometryAs;
-        if (hasRelations)
+        if (port.image)
         {
-            writer.Key("relations");
-            writer.StartObject();
-            if (port.image)
-            {
-                writer.Key("image");
-                writeReference(writer, *port.image);
-            }
-            if (port.alignment)
-            {
-                writer.Key("alignment");
-                writeReference(writer, *port.alignment);
-            }
-            if (port.sameGeometryAs)
-            {
-                writer.Key("same_geometry_as");
-                writeReference(writer, *port.sameGeometryAs);
-            }
-            writer.EndObject();
+            writer.Key("image");
+            writeReference(writer, *port.image);
         }
-        const bool hasDisplay = port.type.type == Type::Image || port.colorOrder != ColorOrder::Automatic;
-        if (hasDisplay)
+        if (port.alignment)
         {
-            writer.Key("display");
-            writer.StartObject();
-            if (port.type.type == Type::Image)
-            {
-                writer.Key("visible");
-                writer.Bool(port.imageVisible);
-            }
-            if (port.colorOrder != ColorOrder::Automatic)
-            {
-                writer.Key("color_order");
-                writer.String(decljson::wireName(port.colorOrder));
-            }
-            writer.EndObject();
+            writer.Key("alignment");
+            writeReference(writer, *port.alignment);
+        }
+        if (port.sameGeometryAs)
+        {
+            writer.Key("same_geometry_as");
+            writeReference(writer, *port.sameGeometryAs);
+        }
+        if (port.colorOrder != ColorOrder::Automatic)
+        {
+            writer.Key("color_order");
+            writer.String(decljson::wireName(port.colorOrder));
+        }
+        if (port.imageVisible)
+        {
+            writer.Key("visible");
+            writer.Bool(true);
         }
         writer.EndObject();
     }
@@ -582,30 +542,24 @@ ToolDeclaration readToolDeclaration(std::string_view json, std::string_view sour
         if (root.kind != Kind::Object)
             throw ContractError("工具声明必须是 JSON 对象");
         fields(root,
-               {"schema_version", "name_en", "name_zh", "version", "implementation", "ui", "init_params", "inputs",
-                "outputs", "train_params", "node_model", "training"},
+               {"schema_version", "name_en", "name_zh", "version", "implementation", "visibility", "node_model",
+                "train_params", "init_params", "inputs", "outputs"},
                "工具声明");
-        if (decljson::integer(member(root, "schema_version", "工具声明"), "schema_version") != kToolDeclarationSchemaVersion)
+        if (decljson::integer(member(root, "schema_version", "工具声明"), "schema_version")
+            != kToolDeclarationSchemaVersion)
             throw ContractError("工具声明 schema_version 不受支持");
         ToolDeclaration declaration;
-        declaration.nameEn  = text(root, "name_en", "工具声明");
-        declaration.nameZh  = text(root, "name_zh", "工具声明");
-        declaration.version = text(root, "version", "工具声明");
+        declaration.nameEn     = text(root, "name_en", "工具声明");
+        declaration.nameZh     = text(root, "name_zh", "工具声明");
+        declaration.version    = text(root, "version", "工具声明");
         readImplementation(root, declaration);
-        if (const auto *ui = root.find("ui"))
-        {
-            const auto &block = object(*ui, "ui");
-            fields(block, {"visibility"}, "ui");
-            declaration.visibility = optionalEnumeration<ToolVisibility>(block.find("visibility"),
-                                                                         ToolVisibility::Normal, "ui.visibility");
-        }
-        declaration.nodeModel = optionalEnumeration<NodeModel>(root.find("node_model"), NodeModel::Fixed, "node_model");
-        if (const auto *training = root.find("training"))
-            readTraining(*training, declaration);
+        declaration.visibility = optionalEnumeration<ToolVisibility>(root.find("visibility"), ToolVisibility::Normal,
+                                                                     "visibility");
+        declaration.nodeModel  = optionalEnumeration<NodeModel>(root.find("node_model"), NodeModel::Fixed, "node_model");
         declaration.trainParams = ports(root, PortStage::Train);
-        declaration.initParams = ports(root, PortStage::Init);
-        declaration.inputs     = ports(root, PortStage::Inputs);
-        declaration.outputs    = ports(root, PortStage::Outputs);
+        declaration.initParams  = ports(root, PortStage::Init);
+        declaration.inputs      = ports(root, PortStage::Inputs);
+        declaration.outputs     = ports(root, PortStage::Outputs);
         return declaration;
     }
     catch (const std::exception &error)
@@ -675,60 +629,26 @@ std::string writeToolDeclaration(const ToolDeclaration &declaration)
         writer.StartArray();
         for (const auto &resource : declaration.resources)
         {
-            const auto text = resource.generic_u8string();
-            writer.String(reinterpret_cast<const char *>(text.data()), static_cast<rapidjson::SizeType>(text.size()));
+            const auto value = resource.generic_u8string();
+            writer.String(reinterpret_cast<const char *>(value.data()), static_cast<rapidjson::SizeType>(value.size()));
         }
         writer.EndArray();
     }
     writer.EndObject();
     if (declaration.visibility != ToolVisibility::Normal)
     {
-        writer.Key("ui");
-        writer.StartObject();
         writer.Key("visibility");
         writer.String(decljson::wireName(declaration.visibility));
-        writer.EndObject();
     }
-    writePorts(writer, "train_params", declaration.trainParams, PortStage::Train);
-    writePorts(writer, "init_params", declaration.initParams, PortStage::Init);
-    writePorts(writer, "inputs", declaration.inputs, PortStage::Inputs);
-    writePorts(writer, "outputs", declaration.outputs, PortStage::Outputs);
     if (declaration.nodeModel != NodeModel::Fixed)
     {
         writer.Key("node_model");
         writer.String(decljson::wireName(declaration.nodeModel));
     }
-    if (declaration.training)
-    {
-        const auto &spec = *declaration.training;
-        writer.Key("training"); writer.StartObject();
-        if (!spec.datasets.empty())
-        {
-            writer.Key("datasets"); writer.StartArray();
-            for (const auto &dataset : spec.datasets)
-            {
-                writer.StartObject();
-                writer.Key("parameter"); writer.Uint(dataset.parameter);
-                if (dataset.image) { writer.Key("image"); writeReference(writer, *dataset.image); }
-                if (dataset.maxRecords) { writer.Key("max_records"); writer.Int(dataset.maxRecords); }
-                writePorts(writer, "fields", dataset.fields, PortStage::Train);
-                writer.EndObject();
-            }
-            writer.EndArray();
-        }
-        writer.Key("artifacts"); writer.StartArray();
-        for (const auto &artifact : spec.artifacts)
-        {
-            writer.StartObject();
-            writer.Key("id"); writer.String(artifact.id.c_str());
-            writer.Key("source_port"); writer.Uint(artifact.sourcePort);
-            writer.Key("format"); writer.String(artifact.format.c_str());
-            writer.Key("version"); writer.Int(artifact.version);
-            writer.Key("target"); writeReference(writer, artifact.target);
-            writer.EndObject();
-        }
-        writer.EndArray(); writer.EndObject();
-    }
+    writePorts(writer, "train_params", declaration.trainParams, PortStage::Train, false);
+    writePorts(writer, "init_params", declaration.initParams, PortStage::Init, false);
+    writePorts(writer, "inputs", declaration.inputs, PortStage::Inputs, false);
+    writePorts(writer, "outputs", declaration.outputs, PortStage::Outputs, false);
     writer.EndObject();
     return std::string(buffer.GetString(), buffer.GetSize()) + "\n";
 }

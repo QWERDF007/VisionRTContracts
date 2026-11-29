@@ -74,16 +74,10 @@ template<class T>
 constexpr DType arrayDType()
 {
     using Scalar = typename ArrayScalar<std::remove_cvref_t<T>>::type;
-    if constexpr (std::is_same_v<Scalar, std::uint8_t>)
-        return DType::UInt8;
-    else if constexpr (std::is_same_v<Scalar, std::int32_t>)
-        return DType::Int32;
-    else if constexpr (std::is_same_v<Scalar, std::int64_t>)
-        return DType::Int64;
-    else if constexpr (std::is_same_v<Scalar, float>)
-        return DType::Float32;
+    if constexpr (std::is_same_v<Scalar, std::int32_t>)
+        return DType::Int;
     else if constexpr (std::is_same_v<Scalar, double>)
-        return DType::Float64;
+        return DType::Double;
     else if constexpr (std::is_same_v<Scalar, bool>)
         return DType::Bool;
     else if constexpr (std::is_same_v<Scalar, std::string>)
@@ -95,9 +89,7 @@ constexpr DType arrayDType()
 // Elements the buffer stores directly. A nested vector describes structure rather than storage and
 // bool is byte-backed through boolBytes(), so neither is a readable element type.
 template<class T>
-concept ArrayElement = std::same_as<T, std::uint8_t> || std::same_as<T, std::int32_t>
-                       || std::same_as<T, std::int64_t> || std::same_as<T, float> || std::same_as<T, double>
-                       || std::same_as<T, std::string>;
+concept ArrayElement = std::same_as<T, std::int32_t> || std::same_as<T, double> || std::same_as<T, std::string>;
 
 template<class T>
 using ArrayBufferT = std::conditional_t<std::is_same_v<typename ArrayScalar<std::remove_cvref_t<T>>::type, bool>,
@@ -110,7 +102,7 @@ class Array
 {
 public:
     Array()
-        : storage_(denseTyped(DType::Float64, {0}, std::vector<double>{}, {}).storage_)
+        : storage_(denseTyped(DType::Double, {0}, std::vector<double>{}, {}).storage_)
     {
     }
 
@@ -128,15 +120,9 @@ public:
     {
         switch (dtype)
         {
-        case DType::UInt8:
-            return denseTyped(dtype, std::move(shape), std::vector<std::uint8_t>{}, std::move(keepAlive));
-        case DType::Int32:
+        case DType::Int:
             return denseTyped(dtype, std::move(shape), std::vector<std::int32_t>{}, std::move(keepAlive));
-        case DType::Int64:
-            return denseTyped(dtype, std::move(shape), std::vector<std::int64_t>{}, std::move(keepAlive));
-        case DType::Float32:
-            return denseTyped(dtype, std::move(shape), std::vector<float>{}, std::move(keepAlive));
-        case DType::Float64:
+        case DType::Double:
             return denseTyped(dtype, std::move(shape), std::vector<double>{}, std::move(keepAlive));
         case DType::Bool:
             return denseTyped(dtype, std::move(shape), std::vector<std::uint8_t>{}, std::move(keepAlive));
@@ -186,15 +172,9 @@ public:
     {
         switch (dtype)
         {
-        case DType::UInt8:
-            return raggedTyped(dtype, rank, std::move(offsets), std::vector<std::uint8_t>{}, std::move(keepAlive));
-        case DType::Int32:
+        case DType::Int:
             return raggedTyped(dtype, rank, std::move(offsets), std::vector<std::int32_t>{}, std::move(keepAlive));
-        case DType::Int64:
-            return raggedTyped(dtype, rank, std::move(offsets), std::vector<std::int64_t>{}, std::move(keepAlive));
-        case DType::Float32:
-            return raggedTyped(dtype, rank, std::move(offsets), std::vector<float>{}, std::move(keepAlive));
-        case DType::Float64:
+        case DType::Double:
             return raggedTyped(dtype, rank, std::move(offsets), std::vector<double>{}, std::move(keepAlive));
         case DType::Bool:
             return raggedTyped(dtype, rank, std::move(offsets), std::vector<std::uint8_t>{}, std::move(keepAlive));
@@ -278,7 +258,7 @@ public:
     {
         static constexpr auto types = []
         {
-            std::array<TypeSpec, 7 * kMaxArrayRank> result{};
+            std::array<TypeSpec, 4 * kMaxArrayRank> result{};
             for (std::size_t index = 0; index < result.size(); ++index)
                 result[index] = {Type::Array, static_cast<DType>(index / kMaxArrayRank),
                                  static_cast<int>(index % kMaxArrayRank + 1)};
@@ -343,7 +323,7 @@ private:
         // that pins a module (an owner created by a plugin DLL) still has that module loaded while
         // its buffer owner and structural vectors are destroyed.
         std::vector<Owner>                    keepAlive;
-        DType                                 dtype  = DType::Float64;
+        DType                                 dtype  = DType::Double;
         ArrayLayout                           layout = ArrayLayout::Dense;
         std::vector<std::int64_t>             shape;
         std::vector<std::vector<std::int64_t>> offsets;
@@ -361,9 +341,16 @@ private:
     static Array denseTyped(DType dtype, std::vector<std::int64_t> shape, std::vector<T> values,
                             std::vector<Owner> keepAlive)
     {
-        const DType valueType = detail::arrayDType<T>();
-        if (valueType != dtype && !(dtype == DType::Bool && valueType == DType::UInt8))
-            throw ContractError("数组值类型与 dtype 不一致");
+        if constexpr (std::is_same_v<T, std::uint8_t>)
+        {
+            if (dtype != DType::Bool)
+                throw ContractError("数组值类型与 dtype 不一致");
+        }
+        else
+        {
+            if (detail::arrayDType<T>() != dtype)
+                throw ContractError("数组值类型与 dtype 不一致");
+        }
         validateDenseShape(dtype, shape, values.size());
         auto buffer  = std::make_shared<std::vector<T>>(std::move(values));
         auto storage = std::make_shared<Storage>();
@@ -381,9 +368,16 @@ private:
     static Array raggedTyped(DType dtype, int rank, std::vector<std::vector<std::int64_t>> offsets,
                              std::vector<T> values, std::vector<Owner> keepAlive)
     {
-        const DType valueType = detail::arrayDType<T>();
-        if (valueType != dtype && !(dtype == DType::Bool && valueType == DType::UInt8))
-            throw ContractError("数组值类型与 dtype 不一致");
+        if constexpr (std::is_same_v<T, std::uint8_t>)
+        {
+            if (dtype != DType::Bool)
+                throw ContractError("数组值类型与 dtype 不一致");
+        }
+        else
+        {
+            if (detail::arrayDType<T>() != dtype)
+                throw ContractError("数组值类型与 dtype 不一致");
+        }
         validateRaggedShape(rank, offsets, values.size());
         auto buffer  = std::make_shared<std::vector<T>>(std::move(values));
         auto storage = std::make_shared<Storage>();
@@ -449,15 +443,9 @@ private:
     {
         switch (dtype)
         {
-        case DType::UInt8:
-            return static_cast<std::vector<std::uint8_t> *>(owner.get())->data();
-        case DType::Int32:
+        case DType::Int:
             return static_cast<std::vector<std::int32_t> *>(owner.get())->data();
-        case DType::Int64:
-            return static_cast<std::vector<std::int64_t> *>(owner.get())->data();
-        case DType::Float32:
-            return static_cast<std::vector<float> *>(owner.get())->data();
-        case DType::Float64:
+        case DType::Double:
             return static_cast<std::vector<double> *>(owner.get())->data();
         case DType::Bool:
             return static_cast<std::vector<std::uint8_t> *>(owner.get())->data();
@@ -479,16 +467,11 @@ private:
     {
         switch (storage_->dtype)
         {
-        case DType::UInt8:
         case DType::Bool:
             return copyBuffer<std::uint8_t>();
-        case DType::Int32:
+        case DType::Int:
             return copyBuffer<std::int32_t>();
-        case DType::Int64:
-            return copyBuffer<std::int64_t>();
-        case DType::Float32:
-            return copyBuffer<float>();
-        case DType::Float64:
+        case DType::Double:
             return copyBuffer<double>();
         case DType::String:
             return copyBuffer<std::string>();
@@ -508,16 +491,11 @@ private:
     {
         switch (storage_->dtype)
         {
-        case DType::UInt8:
         case DType::Bool:
             return equalBuffer<std::uint8_t>(other);
-        case DType::Int32:
+        case DType::Int:
             return equalBuffer<std::int32_t>(other);
-        case DType::Int64:
-            return equalBuffer<std::int64_t>(other);
-        case DType::Float32:
-            return equalBuffer<float>(other);
-        case DType::Float64:
+        case DType::Double:
             return equalBuffer<double>(other);
         case DType::String:
             return equalBuffer<std::string>(other);

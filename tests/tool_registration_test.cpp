@@ -54,7 +54,7 @@ struct Counter final : IToolInstance
         return {};
     }
 
-    std::int64_t calls = 0;
+    std::int32_t calls = 0;
 };
 
 ToolResult run(const TestRegistry &registry, std::string_view id, const Values &inputs)
@@ -108,8 +108,9 @@ try
     TestRegistry registry;
     Counter untrained;
     const auto unsupported = untrained.train({});
-    assert(std::get<std::int64_t>(unsupported.outputs.at(kStatusCodePort)) != 0);
+    assert(std::get<std::int32_t>(unsupported.outputs.at(kStatusCodePort)) != 0);
     assert(std::get<std::string>(unsupported.outputs.at(kStatusMessagePort)) == "不支持训练");
+    assert(!untrained.easyTouch({}).valid);
     assert(registerFunction<&addOne>(registry, "test.function.add_one").code == 0);
     assert(registerFunction<&failLoudly>(registry, "test.function.fail").code == 0);
     assert(registerClass<Counter>(registry, "test.class.counter").code == 0);
@@ -117,14 +118,14 @@ try
     assert(registry.descriptors.size() == 3);
 
     // A function has no business state: two nodes interleaved see only their own inputs.
-    const auto first  = run(registry, "test.function.add_one", {{1, std::int64_t{1}}});
-    const auto second = run(registry, "test.function.add_one", {{1, std::int64_t{41}}});
-    assert(std::get<std::int64_t>(first.outputs.at(2)) == 2);
-    assert(std::get<std::int64_t>(first.outputs.at(kStatusCodePort)) == 0);
+    const auto first  = run(registry, "test.function.add_one", {{1, std::int32_t{1}}});
+    const auto second = run(registry, "test.function.add_one", {{1, std::int32_t{41}}});
+    assert(std::get<std::int32_t>(first.outputs.at(2)) == 2);
+    assert(std::get<std::int32_t>(first.outputs.at(kStatusCodePort)) == 0);
     assert(std::get<std::string>(first.outputs.at(kStatusMessagePort)) == "运行成功");
-    assert(std::get<std::int64_t>(second.outputs.at(2)) == 42);
-    assert(std::get<std::int64_t>(first.outputs.at(2)) == 2);
-    assert(std::get<std::int64_t>(first.outputs.at(kStatusCodePort)) == 0);
+    assert(std::get<std::int32_t>(second.outputs.at(2)) == 42);
+    assert(std::get<std::int32_t>(first.outputs.at(2)) == 2);
+    assert(std::get<std::int32_t>(first.outputs.at(kStatusCodePort)) == 0);
     assert(std::get<std::string>(first.outputs.at(kStatusMessagePort)) == "运行成功");
 
     // A class keeps its instance counter, which is exactly why stateful tools stay classes: the
@@ -141,11 +142,11 @@ try
         ToolStatus status;
         auto      *first = counter->create(&status);
         assert(first && status.code == 0 && first->initialize({}).code == 0);
-        assert(std::get<std::int64_t>(first->execute({}).outputs.at(2)) == 1);
-        assert(std::get<std::int64_t>(first->execute({}).outputs.at(2)) == 2);
+        assert(std::get<std::int32_t>(first->execute({}).outputs.at(2)) == 1);
+        assert(std::get<std::int32_t>(first->execute({}).outputs.at(2)) == 2);
         auto *second = counter->create(&status);
         assert(second && status.code == 0 && second->initialize({}).code == 0);
-        assert(std::get<std::int64_t>(second->execute({}).outputs.at(2)) == 1);
+        assert(std::get<std::int32_t>(second->execute({}).outputs.at(2)) == 1);
         assert(first->release().code == 0 && second->release().code == 0);
         counter->destroy(first);
         counter->destroy(second);

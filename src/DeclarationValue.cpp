@@ -182,8 +182,8 @@ std::vector<T> arrayValues(const Node &node, std::string_view what)
     return result;
 }
 
-// One leaf of a typed array. The dtype decides how the text is interpreted, so an Int64 array keeps
-// every digit and a bool array never accepts 0/1 in its place.
+// One leaf of a typed array. The dtype decides how the text is interpreted, so a bool array never
+// accepts 0/1 in its place.
 template<class T>
 void writeLeaf(Writer &writer, const Array &array, std::size_t index)
 {
@@ -194,10 +194,8 @@ void writeLeaf(Writer &writer, const Array &array, std::size_t index)
         const auto &text = array.elements<std::string>()[index];
         writer.String(text.c_str(), static_cast<rapidjson::SizeType>(text.size()));
     }
-    else if constexpr (std::is_same_v<T, std::uint8_t>)
-        writer.Uint(array.elements<T>()[index]);
     else if constexpr (std::is_integral_v<T>)
-        writer.Int64(static_cast<std::int64_t>(array.elements<T>()[index]));
+        writer.Int(array.elements<T>()[index]);
     else
         writer.Double(static_cast<double>(array.elements<T>()[index]));
 }
@@ -255,15 +253,9 @@ void writeArray(Writer &writer, const Array &array)
 {
     switch (array.dtype())
     {
-    case DType::UInt8:
-        return writeArrayTyped<std::uint8_t>(writer, array);
-    case DType::Int32:
+    case DType::Int:
         return writeArrayTyped<std::int32_t>(writer, array);
-    case DType::Int64:
-        return writeArrayTyped<std::int64_t>(writer, array);
-    case DType::Float32:
-        return writeArrayTyped<float>(writer, array);
-    case DType::Float64:
+    case DType::Double:
         return writeArrayTyped<double>(writer, array);
     case DType::Bool:
         return writeArrayTyped<bool>(writer, array);
@@ -333,15 +325,9 @@ Array decodeArray(const Node &node, DType dtype, int rank)
     {
         switch (dtype)
         {
-        case DType::UInt8:
-            return typedStructured<std::uint8_t>(node, rank, dtype);
-        case DType::Int32:
+        case DType::Int:
             return typedStructured<std::int32_t>(node, rank, dtype);
-        case DType::Int64:
-            return typedStructured<std::int64_t>(node, rank, dtype);
-        case DType::Float32:
-            return typedStructured<float>(node, rank, dtype);
-        case DType::Float64:
+        case DType::Double:
             return typedStructured<double>(node, rank, dtype);
         case DType::Bool:
             return typedStructured<bool>(node, rank, dtype);
@@ -352,15 +338,9 @@ Array decodeArray(const Node &node, DType dtype, int rank)
     }
     switch (dtype)
     {
-    case DType::UInt8:
-        return typedNested<std::uint8_t>(node, rank);
-    case DType::Int32:
+    case DType::Int:
         return typedNested<std::int32_t>(node, rank);
-    case DType::Int64:
-        return typedNested<std::int64_t>(node, rank);
-    case DType::Float32:
-        return typedNested<float>(node, rank);
-    case DType::Float64:
+    case DType::Double:
         return typedNested<double>(node, rank);
     case DType::Bool:
         return typedNested<bool>(node, rank);
@@ -390,52 +370,15 @@ std::int64_t integer(const Node &node, std::string_view what)
 
 TypeSpec decodeType(const Node &node)
 {
-    if (node.kind == Kind::String)
-    {
-        TypeSpec spec{enumeration<Type>(node, "type")};
-        validateTypeSpec(spec);
-        return spec;
-    }
-    if (node.kind != Kind::Object)
-        throw ContractError("类型必须是名称或数组描述");
-    for (const auto &[name, value] : node.members)
-        if (name != "type" && name != "dtype" && name != "rank")
-            throw ContractError("TypeSpec 包含未知字段：" + name);
-    const auto *type = node.find("type");
-    const auto *dtype = node.find("dtype");
-    if (!type || enumeration<Type>(*type, "type") != Type::Array || !dtype)
-        throw ContractError("数组描述必须指定 array、dtype 和 rank");
-    TypeSpec spec{Type::Array, enumeration<DType>(*dtype, "dtype")};
-    if (const auto *rank = node.find("rank"))
-    {
-        const auto value = integer(*rank, "rank");
-        if (value < 1 || value > kMaxArrayRank)
-            throw ContractError("数组 rank 必须在支持范围内");
-        spec.rank = static_cast<int>(value);
-    }
-    validateTypeSpec(spec);
-    return spec;
+    if (node.kind != Kind::String)
+        throw ContractError("类型必须是字符串（标量、几何或方括号数组，如 double[][]）");
+    return parseTypeSpec(node.text);
 }
 
 void encodeType(Writer &writer, const TypeSpec &type)
 {
-    validateTypeSpec(type);
-    if (type.type != Type::Array)
-    {
-        writer.String(wireName(type.type));
-        return;
-    }
-    writer.StartObject();
-    writer.Key("type");
-    writer.String(wireName(type.type));
-    if (type.type == Type::Array)
-    {
-        writer.Key("dtype");
-        writer.String(wireName(*type.dtype));
-        writer.Key("rank");
-        writer.Int(type.rank);
-    }
-    writer.EndObject();
+    const auto encoded = formatTypeSpec(type);
+    writer.String(encoded.c_str(), static_cast<rapidjson::SizeType>(encoded.size()));
 }
 
 PortValue decodeValue(const Node &node, const TypeSpec &type)
@@ -447,9 +390,14 @@ PortValue decodeValue(const Node &node, const TypeSpec &type)
     switch (type.type)
     {
     case Type::Int:
-        result = integer(node, "值");
+    {
+        const auto value = integer(node, "值");
+        if (value < std::numeric_limits<std::int32_t>::min() || value > std::numeric_limits<std::int32_t>::max())
+            throw ContractError("值超出 int32 范围");
+        result = static_cast<std::int32_t>(value);
         break;
-    case Type::Float:
+    }
+    case Type::Double:
         result = real(node, "值");
         break;
     case Type::Bool:
@@ -495,8 +443,8 @@ void encodeValue(Writer &writer, const PortValue &value, const TypeSpec &type)
             using Item = std::decay_t<decltype(item)>;
             if constexpr (std::is_same_v<Item, Missing>)
                 writer.Null();
-            else if constexpr (std::is_same_v<Item, std::int64_t>)
-                writer.Int64(item);
+            else if constexpr (std::is_same_v<Item, std::int32_t>)
+                writer.Int(item);
             else if constexpr (std::is_same_v<Item, double>)
             {
                 if (!std::isfinite(item))

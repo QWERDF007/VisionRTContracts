@@ -82,24 +82,23 @@ try
     float32.at<float>(1, 3) = -7.5f;
 
     const std::vector<std::uint8_t> modelBytes = {0x01, 0x02, 0x03, 0xAB, 0xCD};
-    TrainingArchive::write(bundlePath, {{"calibration-model", modelBytes}}, {
-        {0, 1, ColorOrder::BGR, bgr8},
-        {0, 2, ColorOrder::Gray, gray16},
+    TrainingArchive::write(bundlePath, modelBytes, {
+        {1, 1, ColorOrder::BGR, bgr8},
+        {1, 2, ColorOrder::Gray, gray16},
         {2, 9, ColorOrder::Automatic, float32},
     });
 
-    const auto loadedModel = TrainingArchive::readModel(bundlePath, "calibration-model");
+    const auto loadedModel = TrainingArchive::readModel(bundlePath);
     require(loadedModel == modelBytes, "model bytes exact round-trip");
-    rejects([&] { TrainingArchive::readModel(bundlePath, "nonexistent"); }, "missing model artifact");
 
     const auto loadedImages = TrainingArchive::readImages(bundlePath);
     require(loadedImages.size() == 3, "all three training images restored");
-    require(loadedImages[0].datasetPort == 0 && loadedImages[0].imageId == 1
+    require(loadedImages[0].datasetPort == 1 && loadedImages[0].imageId == 1
                 && loadedImages[0].colorOrder == ColorOrder::BGR
                 && loadedImages[0].pixels.type() == CV_8UC3
                 && loadedImages[0].pixels.at<cv::Vec3b>(2, 3) == cv::Vec3b(12, 34, 56),
             "8-bit PNG lossless round-trip");
-    require(loadedImages[1].datasetPort == 0 && loadedImages[1].imageId == 2
+    require(loadedImages[1].datasetPort == 1 && loadedImages[1].imageId == 2
                 && loadedImages[1].colorOrder == ColorOrder::Gray
                 && loadedImages[1].pixels.type() == CV_16UC1
                 && loadedImages[1].pixels.at<std::uint16_t>(1, 2) == 4321,
@@ -109,18 +108,18 @@ try
                 && loadedImages[2].pixels.at<float>(1, 3) == -7.5f,
             "32-bit float TIFF lossless round-trip");
 
-    // 4. TrainingArchive::readModel must only extract manifest and the requested model entry,
+    // 4. TrainingArchive::readModel must only extract manifest and the model entry,
     //    never decompressing unrelated image entries stored in the same archive.
     {
         const auto selectivePath = tempDir / u8"按需读取模型.zip";
-        const std::string manifest = R"({"format_version":1,"models":{"m":"models/m.bin"},"images":[]})";
+        const std::string manifest = R"({"format_version":2,"model":"model.bin","images":[]})";
         const std::string marker = "UNRELATED_IMAGE_MARKER_BYTES_FOR_CORRUPTION_TEST";
         std::vector<std::uint8_t> imagePayload(4096, 0x5A);
         for (std::size_t i = 0; i < marker.size(); ++i)
             imagePayload[i] = static_cast<std::uint8_t>(marker[i]);
         ZipArchive::write(selectivePath, {
             {"manifest.json", {manifest.begin(), manifest.end()}},
-            {"models/m.bin", modelBytes},
+            {"model.bin", modelBytes},
             {"images/1_1.png", imagePayload},
         });
         // Corrupt the compressed stream of images/1_1.png so readAll() fails on CRC/inflate,
@@ -143,7 +142,7 @@ try
             out.write(reinterpret_cast<const char *>(rawZip.data()), static_cast<std::streamsize>(rawZip.size()));
         }
         rejects([&] { (void)ZipArchive::readAll(selectivePath); }, "corrupt image payload must fail readAll");
-        const auto selectiveModel = TrainingArchive::readModel(selectivePath, "m");
+        const auto selectiveModel = TrainingArchive::readModel(selectivePath);
         require(selectiveModel == modelBytes, "readModel must succeed without decompressing unrelated image entries");
     }
 

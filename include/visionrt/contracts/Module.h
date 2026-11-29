@@ -6,7 +6,7 @@
 
 namespace visionrt {
 
-constexpr std::uint32_t MODULE_ABI_MAJOR = 16;
+constexpr std::uint32_t MODULE_ABI_MAJOR = 17;
 
 struct ModuleApi {
     std::uint32_t abi_major;

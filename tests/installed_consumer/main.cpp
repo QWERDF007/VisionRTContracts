@@ -31,7 +31,7 @@ public:
     ToolResult execute(const Values &) override { return toolResult({{2, ++count_}}, {}); }
     ToolStatus release() override { return {}; }
 private:
-    std::int64_t count_ = 0;
+    std::int32_t count_ = 0;
 };
 
 ToolResult echo(const Values &inputs) { return toolResult({{2, inputs.at(1)}}, {}); }
@@ -49,23 +49,23 @@ try
     assert(first && created && first->initialize({}));
     auto *second = counterFactory.create(&created);
     assert(second && created && second->initialize({}));
-    assert(std::get<std::int64_t>(first->execute({}).outputs.at(2)) == 1);
-    assert(std::get<std::int64_t>(first->execute({}).outputs.at(2)) == 2);
-    assert(std::get<std::int64_t>(second->execute({}).outputs.at(2)) == 1);
+    assert(std::get<std::int32_t>(first->execute({}).outputs.at(2)) == 1);
+    assert(std::get<std::int32_t>(first->execute({}).outputs.at(2)) == 2);
+    assert(std::get<std::int32_t>(second->execute({}).outputs.at(2)) == 1);
     assert(first->release() && second->release());
     counterFactory.destroy(first);
     counterFactory.destroy(second);
     const auto functionFactory = registry.factories.at("Echo");
     auto *function = functionFactory.create(&created);
     assert(function && created && function->initialize({}));
-    assert(!function->initialize({{1, std::int64_t{4}}}));
-    assert(std::get<std::int64_t>(function->execute({{1, std::int64_t{41}}}).outputs.at(2)) == 41);
+    assert(!function->initialize({{1, std::int32_t{4}}}));
+    assert(std::get<std::int32_t>(function->execute({{1, std::int32_t{41}}}).outputs.at(2)) == 41);
     assert(function->release());
     functionFactory.destroy(function);
-    const auto result = toolResult({{2, std::int64_t{21}}}, {7, "业务失败", "installed detail"});
-    assert(std::get<std::int64_t>(result.outputs.at(2)) == 21);
+    const auto result = toolResult({{2, std::int32_t{21}}}, {7, "业务失败", "installed detail"});
+    assert(std::get<std::int32_t>(result.outputs.at(2)) == 21);
     // The shared result helper materializes both status ports from the one tool status.
-    assert(std::get<std::int64_t>(result.outputs.at(kStatusCodePort)) == 7
+    assert(std::get<std::int32_t>(result.outputs.at(kStatusCodePort)) == 7
            && std::get<std::string>(result.outputs.at(kStatusMessagePort)) == "业务失败");
     assert(result.detail == "installed detail");
 
@@ -116,20 +116,20 @@ try
 
     // A tool author's own build reads and rewrites a declaration with no GUI framework linked.
     const auto declaration = readToolDeclaration(R"({
-        "schema_version": 4,
+        "schema_version": 5,
         "name_en": "consumer.tool",
         "name_zh": "消费者工具",
         "version": "1.0.0",
         "implementation": { "kind": "cpp" },
-        "init_params": [ { "id": 0, "name_zh": "模型", "type": "string" } ],
-        "inputs": [ { "id": 1, "name_zh": "阈值", "type": "int", "default": 9007199254740993 } ],
+        "init_params": [ { "id": 1, "name_zh": "模型", "type": "string" } ],
+        "inputs": [ { "id": 1, "name_zh": "阈值", "type": "int", "default": 2147483647 } ],
         "outputs": [ { "id": 2, "name_zh": "结果", "type": "int" } ]
     })");
     assert(declaration.nameEn == "consumer.tool" && declaration.inputs.size() == 1);
-    assert(std::get<std::int64_t>(declaration.inputs[0].defaultValue) == 9007199254740993LL);
+    assert(std::get<std::int32_t>(declaration.inputs[0].defaultValue) == 2147483647);
     const auto rewritten = writeToolDeclaration(declaration);
     const auto reopened  = readToolDeclaration(rewritten);
-    assert(std::get<std::int64_t>(reopened.inputs[0].defaultValue) == 9007199254740993LL);
+    assert(std::get<std::int32_t>(reopened.inputs[0].defaultValue) == 2147483647);
     assert(writeToolDeclaration(reopened) == rewritten);
     {
         // The training call value keeps exact keys and owners through an installed SDK.
@@ -139,14 +139,14 @@ try
         TrainingRecord record;
         record.id      = 3;
         record.imageId = 4;
-        record.fields.emplace(1, std::int64_t{9007199254740993LL});
+        record.fields.emplace(1, std::int32_t{2147483647});
         set.records.emplace(record.id, record);
         validateTrainingSet(set);
         const PortValue value = DataRef<TrainingSet>(set);
         assert(typeOf(value) == TypeSpec{Type::TrainingSet});
         validateValue({Type::TrainingSet}, value);
         const auto retained = std::get<DataRef<TrainingSet>>(retainValue(value, std::make_shared<int>(0)));
-        assert(std::get<std::int64_t>(retained.get().records.at(3).fields.at(1)) == 9007199254740993LL);
+        assert(std::get<std::int32_t>(retained.get().records.at(3).fields.at(1)) == 2147483647);
         assert(retained.get().images.at(4).pixels.at<unsigned char>(0, 0) == 9);
     }
     const PortValue direction = Direction::fromNested({{{10, 20, 5, 90}}});

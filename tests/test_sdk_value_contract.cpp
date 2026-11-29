@@ -28,23 +28,33 @@ void rejectsAt(Operation &&operation, int line)
 int main()
 try
 {
-    static_assert(MODULE_ABI_MAJOR == 16);
+    static_assert(MODULE_ABI_MAJOR == 17);
     static_assert(std::is_same_v<std::variant_alternative_t<4, PortValue>, std::string>);
     assert(std::string_view(typeName(Type::Image)) == "Image");
     assert(std::string_view(typeName(Type::Array)) == "Array");
     assert(std::string_view(typeName(Type::Circle)) == "Circle");
+    assert(std::string_view(typeName(Type::Double)) == "Double");
+    assert(std::string_view(dtypeName(DType::Int)) == "int");
+    assert(std::string_view(dtypeName(DType::Double)) == "double");
+    assert(std::string_view(dtypeName(DType::Bool)) == "bool");
     assert(std::string_view(dtypeName(DType::String)) == "string");
+    assert(formatTypeSpec({Type::Array, DType::Double, 2}) == "double[][]");
+    assert(parseTypeSpec("double[][]") == (TypeSpec{Type::Array, DType::Double, 2}));
+    assert(parseTypeSpec("int[][][][]") == (TypeSpec{Type::Array, DType::Int, 4}));
+    rejects([] { parseTypeSpec("int[][][][][]"); });
+    rejects([] { parseTypeSpec("float"); });
+    rejects([] { parseTypeSpec("float64[]"); });
     rejects([] { typeName(static_cast<Type>(-1)); });
     rejects([] { dtypeName(static_cast<DType>(999)); });
     rejects([] { validateTypeSpec({static_cast<Type>(999)}); });
     rejects([] { validateTypeSpec({Type::Array, static_cast<DType>(999), 1}); });
     rejects([] { validateTypeSpec({Type::Array}); });
-    rejects([] { validateTypeSpec({Type::Array, DType::Int32, 0}); });
-    rejects([] { validateTypeSpec({Type::Array, DType::Int32, 5}); });
-    rejects([] { validateTypeSpec({Type::Image, DType::UInt8, 1}); });
+    rejects([] { validateTypeSpec({Type::Array, DType::Int, 0}); });
+    rejects([] { validateTypeSpec({Type::Array, DType::Int, 5}); });
+    rejects([] { validateTypeSpec({Type::Image, DType::Int, 1}); });
     assert(!compatible({Type::Int}, {Type::Bool}));
-    assert(!compatible({Type::Array, DType::Int64, 2}, {Type::Array, DType::Int64, 3}));
-    assert(!compatible({Type::Array, DType::Int32, 2}, {Type::Array, DType::Int64, 2}));
+    assert(!compatible({Type::Array, DType::Int, 2}, {Type::Array, DType::Int, 3}));
+    assert(!compatible({Type::Array, DType::Int, 2}, {Type::Array, DType::Double, 2}));
     validateValue({Type::Image}, Missing{});
     assert(!typeOf(Missing{}));
     assert(!isMissing(DataRef<Image>(Image{})));
@@ -150,6 +160,10 @@ try
         assert(weak.expired());
     }
 
+    for (const std::string literal : {"2147483647", "-2147483648", "0", "-1"})
+        assert(formatInt32(parseInt32(literal)) == literal);
+    for (const auto *bad : {"", "+1", " 1", "1 ", "1.0", "1e2", "--1", "2147483648", "-2147483649"})
+        rejects([&] { parseInt32(bad); });
     for (const std::string literal : {"9007199254740993", "9223372036854775807", "-9223372036854775808", "0", "-1"})
         assert(formatInt64(parseInt64(literal)) == literal);
     for (const auto *bad : {"", "+1", " 1", "1 ", "1.0", "1e2", "--1", "9223372036854775808", "-9223372036854775809"})
@@ -171,19 +185,18 @@ try
 
     // A tool result carries the business ports plus one status; the status is never folded into a
     // message and the two status ports stay host-owned until a node materialises them.
-    const auto complete = toolResult({{2, std::int64_t{9}}}, {17, "业务失败", "technical"});
+    const auto complete = toolResult({{2, std::int32_t{9}}}, {17, "业务失败", "technical"});
     assert(complete.outputs.size() == 3);
-    assert(std::get<std::int64_t>(complete.outputs.at(2)) == 9);
+    assert(std::get<std::int32_t>(complete.outputs.at(2)) == 9);
     assert(complete.detail == "technical");
 
-
-    assert(std::get<std::int64_t>(complete.outputs.at(kStatusCodePort)) == 17);
+    assert(std::get<std::int32_t>(complete.outputs.at(kStatusCodePort)) == 17);
     assert(std::get<std::string>(complete.outputs.at(kStatusMessagePort)) == "业务失败");
 
     const auto success = toolResult({}, {});
-    assert(std::get<std::int64_t>(success.outputs.at(kStatusCodePort)) == 0 && std::get<std::string>(success.outputs.at(kStatusMessagePort)).empty() && success.detail.empty());
+    assert(std::get<std::int32_t>(success.outputs.at(kStatusCodePort)) == 0 && std::get<std::string>(success.outputs.at(kStatusMessagePort)).empty() && success.detail.empty());
     const auto negative = toolResult({}, {-5, "业务负数"});
-    assert(std::get<std::int64_t>(negative.outputs.at(kStatusCodePort)) == -5 && std::get<std::string>(negative.outputs.at(kStatusMessagePort)) == "业务负数");
+    assert(std::get<std::int32_t>(negative.outputs.at(kStatusCodePort)) == -5 && std::get<std::string>(negative.outputs.at(kStatusMessagePort)) == "业务负数");
     assert(kCancelledStatus == -5);
     assert(isStatusPort(kStatusCodePort) && !isStatusPort(2));
 

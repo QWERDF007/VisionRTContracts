@@ -11,7 +11,7 @@
 
 namespace visionrt {
 
-inline constexpr TypeSpec kAlignmentType{Type::Array, DType::Float64, 2};
+inline constexpr TypeSpec kAlignmentType{Type::Array, DType::Double, 2};
 
 // Reference to current image: x'=XX*x+XY*y+TX, y'=YX*x+YY*y+TY.
 class VT_EXPORT Affine2D

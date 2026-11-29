@@ -24,14 +24,15 @@ struct TrainingArchiveImage
 class VT_EXPORT TrainingArchive
 {
 public:
-    static constexpr int         kFormatVersion = 1;
+    static constexpr int         kFormatVersion = 2;
     static constexpr const char *kManifestEntry = "manifest.json";
+    static constexpr const char *kModelEntry    = "model.bin";
 
-    static void write(const std::filesystem::path                             &path,
-                      const std::map<std::string, std::vector<std::uint8_t>> &models,
-                      const std::vector<TrainingArchiveImage>                 &images);
+    static void write(const std::filesystem::path             &path,
+                      const std::vector<std::uint8_t>         &modelBytes,
+                      const std::vector<TrainingArchiveImage> &images);
 
-    static std::vector<std::uint8_t>         readModel(const std::filesystem::path &path, std::string_view artifactId);
+    static std::vector<std::uint8_t>         readModel(const std::filesystem::path &path);
     static std::vector<TrainingArchiveImage> readImages(const std::filesystem::path &path);
 };
 

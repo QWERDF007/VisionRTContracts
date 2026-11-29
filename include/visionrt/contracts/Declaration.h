@@ -21,7 +21,7 @@
 
 namespace visionrt {
 
-inline constexpr int kToolDeclarationSchemaVersion = 4;
+inline constexpr int kToolDeclarationSchemaVersion = 5;
 
 // A port reference is a stage plus a number: the same number may exist once per direction.
 struct PortRef
@@ -79,38 +79,12 @@ struct PortDefinition
     // the declaration means false: an image port never joins the selector without being named.
     bool                             imageVisible = false;
     std::optional<PortTypeReference> typeFrom;
-    ProducedBy producedBy = ProducedBy::Both;
-    int minRegions = 0;
-    int maxRegions = 0;
+    int                              minRegions = 0;
+    int                              maxRegions = 0;
+    bool                             easyTouch  = false;
+    int                              maxRecords = 0;
+    std::vector<PortDefinition>      fields;
     VT_EXPORT bool operator==(const PortDefinition &other) const;
-};
-
-// Model bytes are transient ToolResult artifacts; the declaration binds their identity to
-// an editable training path and the shared path output.
-struct TrainingArtifactSpec
-{
-    std::string id;
-    PortId sourcePort = 0;
-    std::string format;
-    int version = 1;
-    PortRef target{PortStage::Train, 0};
-    bool operator==(const TrainingArtifactSpec&) const = default;
-};
-
-struct TrainingDatasetSpec
-{
-    PortId parameter = 0;
-    std::optional<PortRef> image;
-    int maxRecords = 0;
-    std::vector<PortDefinition> fields;
-    bool operator==(const TrainingDatasetSpec &) const = default;
-};
-
-struct TrainingSpec
-{
-    std::vector<TrainingDatasetSpec> datasets;
-    std::vector<TrainingArtifactSpec> artifacts;
-    bool operator==(const TrainingSpec&) const = default;
 };
 
 struct PythonEntry
@@ -135,7 +109,6 @@ struct ToolDeclaration
     std::string                        hostBinding;
     PythonEntry                        entry;
     std::vector<std::filesystem::path> resources;
-    std::optional<TrainingSpec>        training;
     std::vector<PortDefinition>        trainParams;
     std::vector<PortDefinition>        initParams;
     std::vector<PortDefinition>        inputs;
@@ -145,10 +118,16 @@ struct ToolDeclaration
     {
         return nodeModel != NodeModel::Fixed;
     }
+
+    bool trainable() const noexcept
+    {
+        return !trainParams.empty();
+    }
 };
 
-// "inputs.7" — diagnostics only. The number is the identity; the text never becomes one.
+// "inputs.7" — compact port reference used in declarations and diagnostics.
 VT_EXPORT std::string formatPortRef(const PortRef &reference);
+VT_EXPORT PortRef     parsePortRef(std::string_view text);
 
 // The declaration spelling of a stage ("init", "inputs", "outputs"), used by every message that has
 // to name a port the author wrote.

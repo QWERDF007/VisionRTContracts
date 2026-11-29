@@ -21,7 +21,7 @@ struct SampleInputs final : InputParametersBase
     std::optional<DataRef<Image>> images;
     double                        gain   = -1.0;
     double                        offset = -1.0;
-    std::int64_t                  count  = 0;
+    std::int32_t                  count  = 0;
     std::optional<Rectangle>   mask;
     std::optional<Array>            flags;
 
@@ -101,11 +101,11 @@ try
     {
         const auto image = DataRef<Image>(Image{cv::Mat(2, 3, CV_8UC1, cv::Scalar(9))});
         weak             = image.owner();
-        accepted         = inputs.parse({{kUpstreamStatusPort, std::int64_t{7}},
+        accepted         = inputs.parse({{kUpstreamStatusPort, std::int32_t{7}},
                                  {in::Images, image},
                                  {in::Gain, 2.5},
                                  {in::Offset, -1.0},
-                                 {in::Count, std::int64_t{4}},
+                                 {in::Count, std::int32_t{4}},
                                  {in::Mask, mask},
                                  {in::Flags, Array::fromNested(std::vector<bool>{true, false})}});
     }
@@ -125,7 +125,7 @@ try
 
     // A wrong type is a reported issue that names the port, never a silent default and never a throw.
     SampleInputs wrong;
-    const auto   typeIssue = wrong.parse({{in::Gain, std::int64_t{2}}, {in::Offset, 0.0}});
+    const auto   typeIssue = wrong.parse({{in::Gain, std::int32_t{2}}, {in::Offset, 0.0}});
     assert(typeIssue.code == 1002 && typeIssue.detail.find("端口 2") != std::string::npos);
     assert(wrong.gain == -1.0);
     const auto boolIsNotInt = wrong.parse({{in::Gain, 1.0}, {in::Offset, 0.0}, {in::Count, true}});
@@ -134,11 +134,11 @@ try
     assert(absentField.code == 1002 && absentField.detail.find("端口 2") != std::string::npos);
     const auto rankMismatch = wrong.parse({{in::Gain, 1.0},
                                            {in::Offset, 0.0},
-                                           {in::Flags, std::int64_t{1}}});
+                                           {in::Flags, std::int32_t{1}}});
     assert(rankMismatch.code == 1003 && rankMismatch.detail.find("端口 6") != std::string::npos);
 
     // The reader never throws: an absent port is an issue the caller decides about.
-    const Values      readerValues{{in::Gain, std::int64_t{2}}};
+    const Values      readerValues{{in::Gain, std::int32_t{2}}};
     const InputReader reader(readerValues);
     assert(reader.integer(in::Gain).ok() && reader.integer(in::Gain).value() == 2);
     assert(!reader.real(in::Gain));
@@ -153,23 +153,20 @@ try
     outputs.images = DataRef<Image>(Image{cv::Mat(2, 3, CV_8UC1, cv::Scalar(9))});
     outputs.status = {7, "业务失败"};
     const auto packed = outputs.pack();
-    assert(std::get<std::int64_t>(packed.outputs.at(kStatusCodePort)) == 7); assert(std::get<std::string>(packed.outputs.at(kStatusMessagePort)) == "业务失败");
+    assert(std::get<std::int32_t>(packed.outputs.at(kStatusCodePort)) == 7); assert(std::get<std::string>(packed.outputs.at(kStatusMessagePort)) == "业务失败");
     assert(std::get<DataRef<Image>>(packed.outputs.at(out::Images)).get().size() == 1);
     assert(isMissing(packed.outputs.at(out::AppliedMask)));
 
     assert(weak.lock() != nullptr);
 
-    for (std::int64_t code : {0, 7}) { BadOutputs reserved; reserved.status = {code, "test"}; bool caughtReserved = false; try { reserved.pack(); } catch (const ContractError &err) { caughtReserved = std::string(err.what()).find("端口 0") != std::string::npos; } assert(caughtReserved); BadOutputs duplicate; duplicate.mode = BadOutputs::Mode::Duplicate; duplicate.status = {code, "test"}; bool caughtDuplicate = false; try { duplicate.pack(); } catch (const ContractError &err) { caughtDuplicate = std::string(err.what()).find("重复") != std::string::npos; } assert(caughtDuplicate); }
-
-
-
+    for (std::int32_t code : {0, 7}) { BadOutputs reserved; reserved.status = {code, "test"}; bool caughtReserved = false; try { reserved.pack(); } catch (const ContractError &err) { caughtReserved = std::string(err.what()).find("端口 0") != std::string::npos; } assert(caughtReserved); BadOutputs duplicate; duplicate.mode = BadOutputs::Mode::Duplicate; duplicate.status = {code, "test"}; bool caughtDuplicate = false; try { duplicate.pack(); } catch (const ContractError &err) { caughtDuplicate = std::string(err.what()).find("重复") != std::string::npos; } assert(caughtDuplicate); }
 
     // The writer rejects a duplicate immediately and keeps the first value.
     OutputWriter writer;
     assert(!writer.integer(2, 1));
     assert(writer.integer(2, 2).has_value());
     assert(writer.firstIssue()->kind == PortIssueKind::DuplicateOutput);
-    assert(std::get<std::int64_t>(writer.take().at(2)) == 1);
+    assert(std::get<std::int32_t>(writer.take().at(2)) == 1);
 
     std::cout << "Typed parameters report issues without throwing and keep status policy with the tool\n";
     return 0;

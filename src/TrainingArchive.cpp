@@ -26,18 +26,6 @@ bool supportsPng(const cv::Mat &pixels) noexcept
     return (depth == CV_8U || depth == CV_16U) && (channels == 1 || channels == 3 || channels == 4);
 }
 
-void validateArtifactId(std::string_view id)
-{
-    validateUtf8(id);
-    if (id.empty())
-        throw ContractError("训练模型标识不能为空");
-    for (unsigned char c : id)
-        if (c < 0x20 || c == 0x7f || c == '/' || c == '\\' || c == ':')
-            throw ContractError("训练模型标识包含非法字符：" + std::string(id));
-    if (id == "." || id == "..")
-        throw ContractError("训练模型标识非法：" + std::string(id));
-}
-
 std::vector<std::uint8_t> encodeImageBytes(const cv::Mat &pixels, const std::string &extension)
 {
     validateImageFrame(pixels);
@@ -97,12 +85,14 @@ decljson::Node parseManifest(const std::vector<std::uint8_t> &bytes)
 
 } // namespace
 
-void TrainingArchive::write(const std::filesystem::path                             &path,
-                            const std::map<std::string, std::vector<std::uint8_t>> &models,
-                            const std::vector<TrainingArchiveImage>                 &images)
+void TrainingArchive::write(const std::filesystem::path             &path,
+                            const std::vector<std::uint8_t>         &modelBytes,
+                            const std::vector<TrainingArchiveImage> &images)
 {
+    if (modelBytes.empty())
+        throw ContractError("训练模型数据不能为空");
     std::vector<ZipEntry> entries;
-    rapidjson::StringBuffer                     buffer;
+    rapidjson::StringBuffer                          buffer;
     rapidjson::PrettyWriter<rapidjson::StringBuffer> writer(buffer);
     writer.SetIndent(' ', 2);
 
@@ -110,19 +100,9 @@ void TrainingArchive::write(const std::filesystem::path                         
     writer.Key("format_version");
     writer.Int(kFormatVersion);
 
-    writer.Key("models");
-    writer.StartObject();
-    for (const auto &[artifactId, bytes] : models)
-    {
-        validateArtifactId(artifactId);
-        if (bytes.empty())
-            throw ContractError("训练模型数据不能为空：" + artifactId);
-        const std::string entryPath = "models/" + artifactId + ".bin";
-        writer.Key(artifactId.c_str(), static_cast<rapidjson::SizeType>(artifactId.size()));
-        writer.String(entryPath.c_str(), static_cast<rapidjson::SizeType>(entryPath.size()));
-        entries.push_back({entryPath, bytes});
-    }
-    writer.EndObject();
+    writer.Key("model");
+    writer.String(kModelEntry);
+    entries.push_back({kModelEntry, modelBytes});
 
     writer.Key("images");
     writer.StartArray();
@@ -159,19 +139,12 @@ void TrainingArchive::write(const std::filesystem::path                         
     ZipArchive::write(path, entries);
 }
 
-std::vector<std::uint8_t> TrainingArchive::readModel(const std::filesystem::path &path, std::string_view artifactId)
+std::vector<std::uint8_t> TrainingArchive::readModel(const std::filesystem::path &path)
 {
-    validateArtifactId(artifactId);
-    const auto  manifestBytes = ZipArchive::readEntry(path, kManifestEntry);
-    const auto  root          = parseManifest(manifestBytes);
-    const auto &models        = requiredField(root, "models");
-    if (models.kind != decljson::Kind::Object)
-        throw ContractError("训练资源清单 models 必须是对象");
-    const auto *entryNode = models.find(artifactId);
-    if (!entryNode)
-        throw ContractError("训练资源包不包含模型：" + std::string(artifactId));
-    const auto entryPath = readString(*entryNode, "models." + std::string(artifactId));
-    auto       data      = ZipArchive::readEntry(path, entryPath);
+    const auto manifestBytes = ZipArchive::readEntry(path, kManifestEntry);
+    const auto root          = parseManifest(manifestBytes);
+    const auto entryPath     = readString(requiredField(root, "model"), "model");
+    auto       data          = ZipArchive::readEntry(path, entryPath);
     if (data.empty())
         throw ContractError("训练资源包缺少模型数据：" + entryPath);
     return data;

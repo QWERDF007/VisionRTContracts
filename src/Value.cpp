@@ -55,10 +55,10 @@ std::optional<TypeSpec> typeOf(const PortValue &value)
             using T = std::decay_t<decltype(payload)>;
             if constexpr (std::is_same_v<T, Missing>)
                 return {};
-            else if constexpr (std::is_same_v<T, std::int64_t>)
+            else if constexpr (std::is_same_v<T, std::int32_t>)
                 return TypeSpec{Type::Int};
             else if constexpr (std::is_same_v<T, double>)
-                return TypeSpec{Type::Float};
+                return TypeSpec{Type::Double};
             else if constexpr (std::is_same_v<T, bool>)
                 return TypeSpec{Type::Bool};
             else if constexpr (std::is_same_v<T, std::string>)
@@ -188,8 +188,8 @@ PortValue defaultValue(const TypeSpec &type)
     switch (type.type)
     {
     case Type::Int:
-        return std::int64_t{0};
-    case Type::Float:
+        return std::int32_t{0};
+    case Type::Double:
         return 0.0;
     case Type::Bool:
         return false;
