@@ -1,6 +1,8 @@
 #include <visionrt/contracts/Value.h>
 #include <visionrt/contracts/Tool.h>
 #include <visionrt/contracts/Module.h>
+#include <visionrt/contracts/PackageApi.h>
+#include <visionrt/contracts/Version.h>
 
 #include <array>
 #include <cassert>
@@ -29,6 +31,13 @@ int main()
 try
 {
     static_assert(MODULE_ABI_MAJOR == 17);
+    static_assert(PACKAGE_ABI_MAJOR == 1);
+    const auto &sdkVersion = contracts::versionInfo();
+    assert(sdkVersion.struct_bytes >= sizeof(ComponentVersionInfo));
+    assert(sdkVersion.version && std::string(sdkVersion.version) == "0.1.0");
+    assert(sdkVersion.commit && std::string(sdkVersion.commit).size() == 40);
+    assert(sdkVersion.branch && !std::string(sdkVersion.branch).empty());
+    assert(sdkVersion.built_at_epoch > 0);
     static_assert(std::is_same_v<std::variant_alternative_t<4, PortValue>, std::string>);
     assert(std::string_view(typeName(Type::Image)) == "Image");
     assert(std::string_view(typeName(Type::Array)) == "Array");

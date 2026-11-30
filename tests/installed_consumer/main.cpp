@@ -3,6 +3,8 @@
 #include <visionrt/contracts/DeclarationJson.h>
 #include <visionrt/contracts/FunctionTool.h>
 #include <visionrt/contracts/Module.h>
+#include <visionrt/contracts/PackageApi.h>
+#include <visionrt/contracts/Version.h>
 #include <visionrt/contracts/ValueJson.h>
 #include <visionrt/contracts/Affine2D.h>
 
@@ -71,6 +73,12 @@ try
 
 
     assert(contractSharedProbe() == MODULE_ABI_MAJOR);
+    static_assert(PACKAGE_ABI_MAJOR == 1);
+    const auto &sdkVersion = contracts::versionInfo();
+    assert(sdkVersion.struct_bytes >= sizeof(ComponentVersionInfo));
+    assert(sdkVersion.version && std::string(sdkVersion.version) == "0.1.0");
+    assert(sdkVersion.commit && std::string(sdkVersion.commit).size() == 40);
+    assert(sdkVersion.built_at_epoch > 0);
     assert(contractSharedImageReleases() == 0);
     {
         const auto images = contractSharedImages();

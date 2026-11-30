@@ -14,6 +14,15 @@ set(_visionrt_miniz_gen "${CMAKE_CURRENT_BINARY_DIR}/miniz_gen")
 file(MAKE_DIRECTORY "${_visionrt_miniz_gen}")
 file(WRITE "${_visionrt_miniz_gen}/miniz_export.h" "#pragma once\n#ifndef MINIZ_EXPORT\n#define MINIZ_EXPORT\n#endif\n")
 
+include("${CMAKE_CURRENT_SOURCE_DIR}/cmake/ComponentVersion.cmake")
+set(_visionrt_contracts_gen "${CMAKE_CURRENT_BINARY_DIR}/generated")
+visionrt_generate_version_data(
+    PREFIX VISIONRT_CONTRACTS
+    VERSION "${PROJECT_VERSION}"
+    REPO_DIR "${CMAKE_CURRENT_SOURCE_DIR}"
+    OUTPUT "${_visionrt_contracts_gen}/ContractsVersionData.h"
+)
+
 add_library(VisionRTContracts STATIC
     src/Tool.cpp
     src/Issue.cpp
@@ -30,6 +39,7 @@ add_library(VisionRTContracts STATIC
     src/JsonDocument.cpp
     src/DeclarationValue.cpp
     src/DeclarationJson.cpp
+    src/Version.cpp
     3rdparty/miniz/miniz.c
     3rdparty/miniz/miniz_tdef.c
     3rdparty/miniz/miniz_tinfl.c
@@ -51,6 +61,7 @@ target_include_directories(VisionRTContracts PUBLIC
 # library and never reaching an installed header, so consumers build with the SDK headers alone.
 target_include_directories(VisionRTContracts PRIVATE
     ${CMAKE_CURRENT_SOURCE_DIR}/src
+    ${_visionrt_contracts_gen}
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/rapidjson/include
     ${CMAKE_CURRENT_SOURCE_DIR}/3rdparty/miniz
     ${_visionrt_miniz_gen})
