@@ -1,14 +1,22 @@
 #pragma once
 
+#include "visionrt/contracts/EasyTouch.h"
 #include "visionrt/contracts/Export.h"
-#include "visionrt/contracts/Tool.h"
 
 namespace visionrt {
 
-struct ToolFactoryDescriptor {
-    const char* tool_id;
-    IToolInstance* (VT_CALL *create)(ToolStatus*) noexcept;
-    void (VT_CALL *destroy)(IToolInstance*) noexcept;
+struct EasyTouchFactory
+{
+    IEasyTouch *(VT_CALL *create)(ToolStatus *) noexcept = nullptr;
+    void(VT_CALL *destroy)(IEasyTouch *) noexcept        = nullptr;
+};
+
+struct ToolFactoryDescriptor
+{
+    const char *tool_id;
+    IToolInstance *(VT_CALL *create)(ToolStatus *) noexcept;
+    void(VT_CALL *destroy)(IToolInstance *) noexcept;
+    EasyTouchFactory easy_touch{};
 };
 
 class IToolRegistry {

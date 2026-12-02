@@ -159,10 +159,10 @@ std::vector<PortDefinition> parsePortArray(const Node &items, std::string_view d
     {
         const auto  where = std::string(direction) + "[" + std::to_string(index) + "]";
         const auto &item  = object(items.items[index], where);
-        fields(item,
-               {"id", "name_zh", "name_en", "type", "type_from", "default", "min", "max", "options", "editor", "tab",
-                "group", "step", "decimals", "options_provider", "image", "alignment", "same_geometry_as",
-                "color_order", "visible", "easy_touch", "max_records", "fields"},
+        fields(item, {"id",          "name_zh",  "name_en",          "type",   "type_from", "default",
+                      "min",         "max",      "options",          "editor", "tab",       "group",
+                      "step",        "decimals", "options_provider", "image",  "alignment", "same_geometry_as",
+                      "color_order", "visible",  "max_records",      "fields"},
                where);
 
         PortDefinition port;
@@ -174,19 +174,17 @@ std::vector<PortDefinition> parsePortArray(const Node &items, std::string_view d
 
         if (output)
         {
-            for (const auto *name :
-                 {"default", "min", "max", "options", "editor", "tab", "group", "step", "decimals",
-                  "options_provider", "easy_touch", "max_records", "fields"})
+            for (const auto *name : {"default", "min", "max", "options", "editor", "tab", "group", "step", "decimals",
+                                     "options_provider", "max_records", "fields"})
                 if (item.has(name))
                     throw ContractError(std::string(name) + " 不属于输出端口（" + where + "）");
         }
 
         if (const auto *typeFrom = item.find("type_from"))
         {
-            for (const auto *name :
-                 {"type", "default", "min", "max", "options", "editor", "tab", "group", "step", "decimals",
-                  "options_provider", "image", "alignment", "same_geometry_as", "color_order", "visible", "easy_touch",
-                  "max_records", "fields"})
+            for (const auto *name : {"type", "default", "min", "max", "options", "editor", "tab", "group", "step",
+                                     "decimals", "options_provider", "image", "alignment", "same_geometry_as",
+                                     "color_order", "visible", "max_records", "fields"})
                 if (item.has(name))
                     throw ContractError(where + " 的 type_from 不能同时声明 " + name);
             const auto &block = object(*typeFrom, context(where, "type_from"));
@@ -270,7 +268,6 @@ std::vector<PortDefinition> parsePortArray(const Node &items, std::string_view d
         port.colorOrder
             = optionalEnumeration<ColorOrder>(item.find("color_order"), ColorOrder::Automatic, context(where, "color_order"));
         port.imageVisible = optionalBool(item, "visible", where);
-        port.easyTouch    = optionalBool(item, "easy_touch", where);
 
         if (item.has("max_records") || item.has("fields"))
         {
@@ -485,11 +482,6 @@ void writePorts(decljson::Writer &writer, std::string_view direction, const std:
             {
                 writer.Key("decimals");
                 writer.Int(*port.decimals);
-            }
-            if (port.easyTouch)
-            {
-                writer.Key("easy_touch");
-                writer.Bool(true);
             }
             if (!isDatasetField && stage == PortStage::Train && port.type.type == Type::TrainingSet)
             {

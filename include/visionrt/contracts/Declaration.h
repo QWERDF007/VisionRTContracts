@@ -81,7 +81,6 @@ struct PortDefinition
     std::optional<PortTypeReference> typeFrom;
     int                              minRegions = 0;
     int                              maxRegions = 0;
-    bool                             easyTouch  = false;
     int                              maxRecords = 0;
     std::vector<PortDefinition>      fields;
     VT_EXPORT bool operator==(const PortDefinition &other) const;

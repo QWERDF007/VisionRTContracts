@@ -56,7 +56,7 @@ const char *kOrdinaryTool = R"({
     { "id": 2, "name_zh": "输入图像", "type": "image",
       "visible": true, "color_order": "bgr" },
     { "id": 3, "name_zh": "搜索区域", "type": "rectangle",
-      "min": 1, "easy_touch": true, "image": "inputs.2" }
+      "min": 1, "image": "inputs.2" }
   ],
   "outputs": [
     { "id": 2, "name_zh": "输出图像", "type": "image",
@@ -85,7 +85,7 @@ try
           "type": "training_set",
           "max_records": 1,
           "fields": [
-            { "id": 1, "name_zh": "搜索区域", "type": "rectangle", "min": 1, "easy_touch": true }
+            { "id": 1, "name_zh": "搜索区域", "type": "rectangle", "min": 1 }
           ]
         },
         { "id": 2, "name_zh": "对比度", "type": "double", "default": 30, "min": 0, "max": 1024 }
@@ -96,14 +96,12 @@ try
     })");
     require(trainable.trainable(), "trainable tool detected from train_params");
     require(trainable.trainParams.size() == 2 && trainable.trainParams[0].maxRecords == 1
-                && trainable.trainParams[0].fields.size() == 1 && trainable.trainParams[0].fields[0].easyTouch
-                && trainable.trainParams[0].fields[0].minRegions == 1,
-            "training_set fields and easy_touch round trip");
+                && trainable.trainParams[0].fields.size() == 1 && trainable.trainParams[0].fields[0].minRegions == 1,
+            "training_set fields round trip");
     require(trainable.outputs[0].type == (TypeSpec{Type::Array, DType::Double, 2}), "bracket array type parsed");
     const auto trainableJson = writeToolDeclaration(trainable);
     require(trainableJson.find("train_params") != std::string::npos
                 && trainableJson.find("double[][]") != std::string::npos
-                && trainableJson.find("easy_touch") != std::string::npos
                 && trainableJson.find("produced_by") == std::string::npos
                 && trainableJson.find("constraints") == std::string::npos,
             "flat v5 declaration emitted cleanly");
@@ -120,9 +118,8 @@ try
     require(threshold.editor == EditorKind::Number && threshold.tab == ParameterTab::Detection, "ui codes");
     require(threshold.group == "检测" && threshold.step && threshold.decimals.value_or(-1) == 2, "ui extras");
     require(threshold.minimum && threshold.maximum && threshold.options.size() == 2, "flat bounds");
-    require(declaration.inputs[2].minRegions == 1 && declaration.inputs[2].easyTouch
-                && declaration.inputs[2].image == (PortRef{PortStage::Inputs, 2}),
-            "shape flat min and easy_touch");
+    require(declaration.inputs[2].minRegions == 1 && declaration.inputs[2].image == (PortRef{PortStage::Inputs, 2}),
+            "shape flat min");
 
     const auto &derived = declaration.outputs[1];
     require(derived.typeFrom && derived.typeFrom->nodeParameter == (PortRef{PortStage::Init, 2}), "type_from");

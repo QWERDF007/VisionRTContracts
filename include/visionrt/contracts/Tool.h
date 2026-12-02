@@ -76,31 +76,6 @@ struct ToolResult {
     std::string detail;
 };
 
-struct ParameterSuggestion {
-    PortStage       stage = PortStage::Inputs;
-    PortId          port  = 0;
-    PortValue       value;
-    SuggestionLimit limit = SuggestionLimit::Exact;
-};
-
-struct EasyTouchRequest {
-    PortStage      stage       = PortStage::Inputs;
-    PortId         targetPort  = 0;
-    PortId         datasetPort = 0;
-    DataRef<Image> image{Image{}};
-    cv::Point2d    cursor{0.0, 0.0};
-    Affine2D       alignment;
-    RegionGroup    seedRegions;
-};
-
-struct EasyTouchResult {
-    bool                             valid = false;
-    std::string                      message;
-    RegionGroup                      preview;
-    RegionGroup                      candidate;
-    std::vector<ParameterSuggestion> suggestions;
-};
-
 VT_EXPORT ToolResult toolResult(Values outputs, ToolStatus status = {});
 
 // Ordinary file inputs are resolved by the tool against the product directory. Trained model
@@ -113,10 +88,6 @@ public:
     virtual ToolResult train(const Values&)
     {
         return toolResult({}, {1, "不支持训练"});
-    }
-    virtual EasyTouchResult easyTouch(const EasyTouchRequest&)
-    {
-        return {false, "不支持智能点选", {}, {}, {}};
     }
     virtual ToolStatus release() = 0;
 };

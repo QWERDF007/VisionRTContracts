@@ -12,7 +12,7 @@ namespace visionrt {
 namespace detail {
 
 template<class Factory>
-IToolInstance *VT_CALL createWith(Factory factory, ToolStatus *status) noexcept
+auto VT_CALL createWith(Factory factory, ToolStatus *status) noexcept -> decltype(factory())
 {
     try
     {
@@ -33,7 +33,8 @@ IToolInstance *VT_CALL createWith(Factory factory, ToolStatus *status) noexcept
     return nullptr;
 }
 
-inline void VT_CALL destroyInstance(IToolInstance *instance) noexcept
+template<class Interface>
+void VT_CALL destroyInstance(Interface *instance) noexcept
 {
     delete instance;
 }
@@ -74,6 +75,12 @@ IToolInstance *VT_CALL createFunction(ToolStatus *status) noexcept
     return createWith([] { return new FunctionToolInstance<Function>(); }, status);
 }
 
+template<class Helper>
+IEasyTouch *VT_CALL createCompanion(ToolStatus *status) noexcept
+{
+    return createWith([] { return new Helper(); }, status);
+}
+
 template<class Tool>
 IToolInstance *VT_CALL createClass(ToolStatus *status) noexcept
 {
@@ -100,8 +107,10 @@ template<class Tool, std::size_t Size>
 ToolStatus registerClass(IToolRegistry &registry, const char (&toolId)[Size]) noexcept
 {
     static_assert(Size > 1, "工具 ID 不能为空");
-    return registry.add(
-        ToolFactoryDescriptor{toolId, &detail::createClass<Tool>, &detail::destroyInstance});
+    EasyTouchFactory extension{};
+    if constexpr (requires { typename Tool::EasyTouch; })
+        extension = {&detail::createCompanion<typename Tool::EasyTouch>, &detail::destroyInstance<IEasyTouch>};
+    return registry.add({toolId, &detail::createClass<Tool>, &detail::destroyInstance<IToolInstance>, extension});
 }
 
 } // namespace visionrt

@@ -110,7 +110,7 @@ try
     const auto unsupported = untrained.train({});
     assert(std::get<std::int32_t>(unsupported.outputs.at(kStatusCodePort)) != 0);
     assert(std::get<std::string>(unsupported.outputs.at(kStatusMessagePort)) == "不支持训练");
-    assert(!untrained.easyTouch({}).valid);
+
     assert(registerFunction<&addOne>(registry, "test.function.add_one").code == 0);
     assert(registerFunction<&failLoudly>(registry, "test.function.fail").code == 0);
     assert(registerClass<Counter>(registry, "test.class.counter").code == 0);
@@ -138,7 +138,7 @@ try
                     return &candidate;
             return nullptr;
         }();
-        assert(counter);
+        assert(counter && !counter->easy_touch.create);
         ToolStatus status;
         auto      *first = counter->create(&status);
         assert(first && status.code == 0 && first->initialize({}).code == 0);
