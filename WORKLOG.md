@@ -21,6 +21,45 @@
 - ...
 -->
 
+### 2026-12-01 — 原生 EasyTouch 伴生接口
+
+**目标**：将点选能力从工具执行实例和 JSON 声明中移出。
+
+**当前状态**：ABI 18 的能力、交互请求、叠加与提交见 [EasyTouch.h](include/visionrt/contracts/EasyTouch.h)，工厂按工具类型注册。宿主与工具仓的共享代码同步。
+
+**验证证据**：宿主 Release 的 `tool_registration_test`、`test_declaration_contract`、`definition_json_contract` 通过；真实工具模块由工作台加载并完成点选。
+
+**下一步**：发布时固定两个消费者的同一 SDK 提交。
+
+### 2026-11-25 — 新增 ZIP 与训练资源包契约并升级至 ABI 16
+
+**目标**
+- 在 Contracts 层内置 `miniz` 提供 `ZipArchive` 与 `TrainingArchive` 原子归档能力，将模块 ABI 升级至 16，移除 `ModelArtifact`、`ToolResult::artifacts` 及 Base64 像素 JSON 编码。
+
+**当前状态**
+- 新增 `3rdparty/miniz`（v3.1.2）静态子模块、`ZipArchive`（UTF-8 Bit 11、防 zip-slip、原子落盘）和 `TrainingArchive`（`manifest.json` + 二进制模型 + 无损 PNG/TIFF 原图）；`MODULE_ABI_MAJOR` 升至 16；移除 `ModelArtifact` 与 `ToolResult::artifacts`；`DeclarationValue` 不再序列化图像 Base64 像素；`validateTrainingSet` 允许持久化空像素并新增 `validateTrainingSetPixels`；`DeclarationNames.def` 新增 `BindingMode` 线名；已同步至 `VisionTools/3rdparty/VisionRTContracts`。未提交。
+
+**验证证据**
+- `ctest --test-dir F:/Projects/VisionRT/build -L sdk`（11/11 通过，含 `test_archive_contract`）及 `tools/build.cmd ctest --test-dir F:/Projects/VisionRT/build -R test_isolated_installation`（1/1 通过），共 12/12 通过。
+- `VisionTools` 全部工具适配测试及 `VisionRT` 契约与真实示例运行通过，详见宿主 `WORKLOG.md`。
+
+**下一步**
+- 无待续接 SDK 开发；提交时须保证两份检出一致。尚未提交。
+
+### 2026-11-25 — 移除训练清单版本常量
+
+**目标**
+- 工程直接引用模型文件，删除不再使用的训练清单版本标注。
+
+**当前状态**
+- 已移除 kTrainingManifestVersion，协议枚举头仅展开枚举定义；两份 SDK 检出已同步，文档索引已指向该入口。未提交。
+
+**验证证据**
+- 消费者检索仅命中宿主已删除的清单实现；宿主 flat-assets-final-build.log 构建成功，flat-assets-final-tests.log 的 14 项与 flat-assets-package-tests.log 的 16 项通过；两份变更文件逐字节比较一致。
+
+**下一步**
+- 无待续接 SDK 开发；提交时两份 SDK 必须保持一致，整体入口见宿主 WORKLOG。尚未提交。
+
 ### 2026-11-25 — 提交参数与具体形状契约
 
 **目标**
